@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Warcube</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #222; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Set canvas to full screen
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            if (player) {
+                player.x = canvas.width / 2;
+                player.y = canvas.height / 2;
+            }
+        });
+
+        // Game state
+        let player;
+        const keys = {};
+        let mouseX = 0, mouseY = 0; let enemies = []; let currentWave = 0; let waveActive = true; let bullets = []; let bulletPool = []; let particles = []; let particlePool = []; let currency = 0; let inShop = false; let upgrades = { extendedMag: 0, highCaliber: 0, cryo: 0, quantum: 0, vampiric: 0 }; let audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        class Player {
+            constructor() {
+                this.x = canvas.width / 2;
+                this.y = canvas.height / 2;
+                this.size = 20;
+                this.speed = 5;
+                this.angle = 0;
+                this.baseMaxAmmo = 10;
+                this.maxAmmo = this.baseMaxAmmo;
+                this.currentAmmo = this.maxAmmo;
+                this.baseDamage = 10;
+                this.damage = this.baseDamage;
+                this.cryoChance = 0;
+                this.quantumChance = 0;
+                this.vampiricHeal = 0;
+                this.reloadTime = 2000; // ms
+                this.reloading = false;
+                this.reloadStart = 0;
+                this.cooldown = 500; // ms per shot
+                this.lastShot = 0;
+                this.health = 100;
+                this.maxHealth = 100;
+                this.animOffset = 0;
+            }
+
+            // Player update: handle movement, rotation, reloading
+            update(timestamp) {
+                // Movement with WASD, diagonal normalization
+                let dx = 0, dy = 0;
+                if (keys['w']) dy -= this.speed;
+                if (keys['s']) dy += this.speed;
+                if (keys['a']) dx -= this.speed;
+                if (keys['d']) dx += this.speed;
+                if (dx !== 0 && dy !== 0) {
+                    dx *= 0.707; dy *= 0.707; // Normalize diagonal speed
+                }
+                this.x += dx;
+                this.y += dy;
+
+                // Rotation to face mouse cursor
+                this.angle = Math.atan2(mouseY - this.y, mouseX - this.x);
+
+                // Check if reload complete
+                if (this.reloading && timestamp - this.reloadStart >= this.reloadTime) {
+                    this.currentAmmo = this.maxAmmo;
+                    this.reloading = false;
+                }
+            }
+
+            draw() {
+                this.animOffset = Math.sin(Date.now() / 200) * 2;
+                ctx.save();
+                ctx.translate(this.x, this.y + this.animOffset);
+                ctx.rotate(this.angle + Math.PI / 4); // For cube facing
+                ctx.fillStyle = 'green';
+                ctx.fillRect(-this.size / 2, -this.size / 2, this.size, this.size);
+                ctx.restore();
+                // Health bar
+                ctx.fillStyle = 'red';
+                ctx.fillRect(this.x - 20, this.y - 30, 40, 5);
+                ctx.fillStyle = 'green';
+                ctx.fillRect(this.x - 20, this.y - 30, 40 * (this.health / this.maxHealth), 5);
+            }
+
+            shoot(timestamp) {
+                if (this.reloading || this.currentAmmo <= 0 || timestamp - this.lastShot < this.cooldown) return;
+                this.currentAmmo--;
+                this.lastShot = timestamp;
+                playSound(440, 0.1); // Shot sound
+                const bullet = bulletPool.pop() || new Bullet();
+            bullet.init(this.x, this.y, this.angle);
+            bullets.push(bullet);
+            // Muzzle flash
+            for (let i = 0; i < 5; i++) {
+                const p = particlePool.pop() || new Particle();
+                p.init(this.x, this.y, Math.random() * Math.PI * 2, Math.random() * 5 + 5, 'yellow', 20);
+                particles.push(p);
+            }
+            }
+
+            startReload(timestamp) {
+                if (!this.reloading) {
+                    this.reloading = true;
+                    this.reloadStart = timestamp;
+                }
+            }
+        }
+
+        class Bullet {
+            constructor() {
+                this.x = 0;
+                this.y = 0;
+                this.speed = 10;
+                this.angle = 0;
+                this.size = 5;
+                this.active = false;
+            }
+
+            init(x, y, angle) {
+                this.x = x;
+                this.y = y;
+                this.angle = angle;
+                this.active = true;
+            }
+
+            update() {
+                if (!this.active) return;
+                this.x += Math.cos(this.angle) * this.speed;
+                this.y += Math.sin(this.angle) * this.speed;
+                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
+                    this.active = false;
+                    bulletPool.push(this);
+                }
+            }
+
+            draw() {
+                if (!this.active) return;
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                // Trail
+                ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(this.x - Math.cos(this.angle) * 10, this.y - Math.sin(this.angle) * 10);
+                ctx.stroke();
+            }
+        }
+
+        class Particle {
+            constructor() {
+                this.x = 0;
+                this.y = 0;
+                this.vx = 0;
+                this.vy = 0;
+                this.color = '';
+                this.life = 0;
+                this.maxLife = 0;
+                this.size = 3;
+                this.active = false;
+            }
+
+            init(x, y, angle, speed, color, life) {
+                this.x = x;
+                this.y = y;
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed;
+                this.color = color;
+                this.life = life;
+                this.maxLife = life;
+                this.active = true;
+            }
+
+            update() {
+                if (!this.active) return;
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life--;
+                if (this.life <= 0) {
+                    this.active = false;
+                    particlePool.push(this);
+                }
+            }
+
+            draw() {
+                if (!this.active) return;
+                const alpha = this.life / this.maxLife;
+                ctx.fillStyle = `${this.color}${Math.floor(alpha * 255).toString(16).padStart(2, '0')}`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size * alpha, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        class Enemy {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.size = 20;
+                this.speed = 3;
+                this.health = 50;
+                this.maxHealth = 50;
+                this.slowDuration = 0;
+                this.slowFactor = 1;
+                this.aggro = false;
+                this.animScale = 1;
+                this.angle = 0;
+            }
+
+            // Enemy update: pathfinding to player, animation, slow effect
+            update() {
+                const dx = player.x - this.x;
+                const dy = player.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy); // Distance to player
+                if (dist > 1) {
+                    this.x += (dx / dist) * this.speed * this.slowFactor; // Move towards player
+                    this.y += (dy / dist) * this.speed * this.slowFactor;
+                    this.angle = Math.atan2(dy, dx); // Face player
+                    this.aggro = true; // Aggro state for color
+                } else {
+                    this.aggro = false;
+                }
+                this.animScale = 1 + Math.sin(Date.now() / 100) * 0.1; // Pulsing animation
+                if (this.slowDuration > 0) this.slowDuration--; // Decrement slow timer
+                else this.slowFactor = 1; // Reset speed
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle + Math.PI / 4);
+                ctx.scale(this.animScale, this.animScale);
+                ctx.fillStyle = this.aggro ? 'orange' : 'red';
+                ctx.fillRect(-this.size / 2, -this.size / 2, this.size, this.size);
+                ctx.restore();
+                // Health bar
+                ctx.fillStyle = 'red';
+                ctx.fillRect(this.x - 20, this.y - 30, 40, 5);
+                ctx.fillStyle = 'green';
+                ctx.fillRect(this.x - 20, this.y - 30, 40 * (this.health / this.maxHealth), 5);
+            }
+        }
+
+        function spawnEnemy() {
+            const side = Math.floor(Math.random() * 4);
+            let x, y;
+            const size = 20;
+            switch (side) {
+                case 0: // top
+                    x = Math.random() * canvas.width;
+                    y = -size;
+                    break;
+                case 1: // right
+                    x = canvas.width + size;
+                    y = Math.random() * canvas.height;
+                    break;
+                case 2: // bottom
+                    x = Math.random() * canvas.width;
+                    y = canvas.height + size;
+                    break;
+                case 3: // left
+                    x = -size;
+                    y = Math.random() * canvas.height;
+                    break;
+            }
+            const enemy = new Enemy(x, y);
+            enemies.push(enemy);
+        }
+
+        function startWave() {
+            currentWave++;
+            const baseEnemies = 5;
+            const growthRate = 1.5;
+            const num = Math.floor(baseEnemies * Math.pow(growthRate, currentWave - 1));
+            for (let i = 0; i < num; i++) {
+                spawnEnemy();
+            }
+            waveActive = true;
+            inShop = false;
+        }
+
+        function openShop() {
+            currency += currentWave * 50; // Reward scaling
+            inShop = true;
+        }
+
+        const shopItems = [
+            { name: 'Extended Mag', desc: 'Increases magazine size by 5', cost: 100, key: 'extendedMag', max: Infinity },
+            { name: 'High-Caliber Rounds', desc: 'Increases damage by 5', cost: 150, key: 'highCaliber', max: Infinity },
+            { name: 'Cryo Rounds', desc: 'Bullets slow enemies', cost: 200, key: 'cryo', max: 1 },
+            { name: 'Quantum Displacer', desc: 'Chance to teleport enemies', cost: 300, key: 'quantum', max: 1 },
+            { name: 'Vampiric Strike', desc: 'Heal on kill', cost: 250, key: 'vampiric', max: 1 }
+        ];
+
+        function drawShop() {
+            ctx.fillStyle = 'rgba(0,0,0,0.8)';
+            ctx.fillRect(canvas.width / 4, canvas.height / 4, canvas.width / 2, canvas.height / 2);
+            ctx.fillStyle = 'white';
+            ctx.font = '24px Arial';
+            ctx.fillText(`Shop - Currency: ${currency}`, canvas.width / 2 - 100, canvas.height / 4 + 30);
+            shopItems.forEach((item, index) => {
+                const y = canvas.height / 4 + 60 + index * 40;
+                const purchased = upgrades[item.key] >= (item.max === 1 ? 1 : upgrades[item.key]);
+                ctx.fillStyle = purchased ? 'gray' : 'white';
+                ctx.fillText(`${item.name} - ${item.desc} - Cost: ${item.cost}`, canvas.width / 4 + 20, y);
+            });
+            ctx.fillText('Click to purchase. Press Space to continue.', canvas.width / 4 + 20, canvas.height / 4 + canvas.height / 4 - 20);
+        }
+
+        canvas.addEventListener('click', e => {
+            if (!inShop) return;
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+            shopItems.forEach((item, index) => {
+                const y = canvas.height / 4 + 60 + index * 40 - 20;
+                if (clickX > canvas.width / 4 + 20 && clickX < canvas.width / 4 + 400 && clickY > y && clickY < y + 30) {
+                    if (currency >= item.cost && (item.max === Infinity || upgrades[item.key] < item.max)) {
+                        currency -= item.cost;
+                        upgrades[item.key]++;
+                        applyUpgrades();
+                    }
+                }
+            });
+        });
+
+        window.addEventListener('keydown', e => {
+            if (inShop && e.key === ' ') startWave();
+        });
+
+        // Apply persistent upgrade effects to player
+        function applyUpgrades() {
+            player.maxAmmo = player.baseMaxAmmo + upgrades.extendedMag * 5; // Mag size upgrade
+            player.damage = player.baseDamage + upgrades.highCaliber * 5; // Damage upgrade
+            player.cryoChance = upgrades.cryo ? 1 : 0; // Cryo slow chance
+            player.quantumChance = upgrades.quantum ? 0.2 : 0; // Quantum teleport chance
+            player.vampiricHeal = upgrades.vampiric ? 10 : 0; // Vampiric heal on kill
+        }
+
+        // Event listeners
+        window.addEventListener('keydown', e => {
+            keys[e.key.toLowerCase()] = true;
+            if (e.key.toLowerCase() === 'r') player.startReload(performance.now());
+        });
+        window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+        canvas.addEventListener('mousemove', e => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+        canvas.addEventListener('mousedown', e => {
+            if (e.button === 0) player.shoot(performance.now());
+        });
+
+        function drawHUD() {
+            ctx.fillStyle = 'white';
+            ctx.font = '20px Arial';
+            ctx.fillText(`Wave: ${currentWave}`, 10, 30);
+            ctx.fillText(`Currency: ${currency}`, 10, 60);
+            ctx.fillText(`Ammo: ${player.currentAmmo}/${player.maxAmmo}`, 10, 90);
+            ctx.fillText(`Health: ${player.health}`, 10, 120);
+            ctx.fillText('Upgrades:', 10, 150);
+            ctx.font = '16px Arial';
+            let y = 170;
+            for (let key in upgrades) {
+                ctx.fillText(`${key}: ${upgrades[key]}`, 20, y);
+                y += 20;
+            }
+        }
+
+        function playSound(freq, duration) {
+            let oscillator = audioCtx.createOscillator();
+            let gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.frequency.value = freq;
+            gainNode.gain.value = 0.1;
+            oscillator.start();
+            setTimeout(() => oscillator.stop(), duration * 1000);
+        }
+
+        // Initialize
+        player = new Player();
+        applyUpgrades();
+        startWave();
+
+        // Main game loop: updates, collisions, drawing
+        function gameLoop(timestamp) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height); // Clear canvas
+            player.update(timestamp); // Update player
+            // Update and filter bullets, handle collisions
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const bullet = bullets[i];
+                bullet.update();
+                if (!bullet.active) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    const enemy = enemies[j];
+                    const dx = bullet.x - enemy.x;
+                    const dy = bullet.y - enemy.y;
+                    if (Math.sqrt(dx*dx + dy*dy) < bullet.size + enemy.size / 2) { // Collision check
+                        enemy.health -= player.damage; // Apply damage
+                        if (Math.random() < player.cryoChance) {
+                            enemy.slowDuration = 60; // Slow effect
+                            enemy.slowFactor = 0.5;
+                        }
+                        if (Math.random() < player.quantumChance) {
+                            enemy.x = Math.random() * canvas.width; // Teleport
+                            enemy.y = Math.random() * canvas.height;
+                        }
+                        // Hit particles
+                        for (let k = 0; k < 5; k++) {
+                            const p = particlePool.pop() || new Particle();
+                            p.init(bullet.x, bullet.y, Math.random() * Math.PI * 2, Math.random() * 3 + 2, 'orange', 30);
+                            particles.push(p);
+                        }
+                        bullet.active = false;
+                        bulletPool.push(bullet);
+                        bullets.splice(i, 1);
+                        if (enemy.health <= 0) {
+                            // Death particles
+                            for (let k = 0; k < 20; k++) {
+                                const p = particlePool.pop() || new Particle();
+                                p.init(enemy.x, enemy.y, Math.random() * Math.PI * 2, Math.random() * 5 + 5, 'red', 50);
+                                particles.push(p);
+                            }
+                            enemies.splice(j, 1); // Remove enemy
+                            if (player.vampiricHeal > 0) {
+                                player.health = Math.min(100, player.health + player.vampiricHeal); // Heal
+                            }
+                            playSound(220, 0.2); // Explosion sound
+                        }
+                        break;
+                    }
+                }
+            }
+            // Update and filter particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.update();
+                if (!p.active) {
+                    particles.splice(i, 1);
+                }
+            }
+            // Update enemies and check player collision
+            enemies.forEach((enemy, index) => {
+                enemy.update(); // Physics and AI
+                const dx = enemy.x - player.x;
+                const dy = enemy.y - player.y;
+                if (Math.sqrt(dx*dx + dy*dy) < enemy.size / 2 + player.size / 2) { // Collision
+                    player.health -= 1; // Frame-based damage
+                    if (player.health <= 0) {
+                        // Game over logic TODO
+                    }
+                    playSound(110, 0.1); // Hit sound
+                }
+            });
+            // Draw all elements
+            player.draw();
+            enemies.forEach(enemy => enemy.draw());
+            bullets.forEach(bullet => bullet.draw());
+            particles.forEach(p => p.draw());
+            if (enemies.length === 0 && waveActive) {
+                waveActive = false;
+                openShop(); // End wave, open shop
+            }
+            drawHUD(); // Display info
+            if (inShop) drawShop(); // Shop UI
+            requestAnimationFrame(gameLoop); // Next frame
+        }
+
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>

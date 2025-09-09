@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DAW Секвенсор</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for better look and feel */
+        body {
+            background-color: #1a202c;
+            color: #a0aec0;
+        }
+        .sequencer-grid {
+            display: grid;
+            grid-template-columns: repeat(16, 1fr);
+            gap: 4px;
+        }
+        .step {
+            width: 100%;
+            padding-bottom: 100%; /* Aspect ratio 1:1 */
+            background-color: #2d3748;
+            border: 1px solid #4a5568;
+            cursor: pointer;
+            transition: background-color 0.1s;
+        }
+        .step.active {
+            background-color: #4299e1;
+        }
+        .step.playing {
+            border-color: #f56565;
+            box-shadow: 0 0 5px #f56565;
+        }
+        .instrument-label {
+            writing-mode: vertical-rl;
+            transform: rotate(180deg);
+            text-align: center;
+            padding: 10px 0;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 8px;
+            background: #4a5568;
+            border-radius: 5px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            background: #a0aec0;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            background: #a0aec0;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="font-sans antialiased">
+
+    <div class="container mx-auto p-4">
+        <header class="flex justify-between items-center mb-4">
+            <h1 class="text-2xl font-bold text-white">MiniDAW</h1>
+            <div class="controls flex items-center gap-4">
+                <button id="play-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded">Play</button>
+                <button id="stop-btn" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded">Stop</button>
+                <div class="flex items-center gap-2">
+                    <label for="bpm" class="text-sm">BPM:</label>
+                    <input type="range" id="bpm" min="60" max="200" value="120" class="w-32">
+                    <span id="bpm-value" class="text-white font-mono">120</span>
+                </div>
+                 <div class="flex items-center gap-2">
+                    <label for="grid-resolution" class="text-sm">Grid:</label>
+                    <select id="grid-resolution" class="bg-gray-700 text-white rounded p-1">
+                        <option value="16">1/16</option>
+                        <option value="8">1/8</option>
+                        <option value="4">1/4</option>
+                    </select>
+                </div>
+                <button id="loop-toggle" class="bg-gray-600 text-white font-bold py-2 px-4 rounded" title="Toggle Loop">Loop: On</button>
+            </div>
+            <div class="file-ops flex items-center gap-2">
+                <button id="export-json" class="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded">Export</button>
+                <button id="import-json" class="bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-2 px-4 rounded">Import</button>
+                <input type="file" id="import-file" class="hidden" accept=".json">
+            </div>
+        </header>
+
+        <main id="sequencer" class="bg-gray-800 p-4 rounded-lg shadow-lg">
+            <!-- Tracks will be generated here by JS -->
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- CONFIG & STATE ---
+            const INSTRUMENTS = {
+                kick: { type: 'drum', note: 60, decay: 0.2 },
+                snare: { type: 'drum', note: 1000, decay: 0.2 },
+                hihat: { type: 'drum', note: 8000, decay: 0.05 },
+                bass: { type: 'synth', osc: 'sine', note: 'C2', octave: 0 },
+                synth: { type: 'synth', osc: 'sawtooth', note: 'C4', octave: 0 },
+                pad: { type: 'synth', osc: 'triangle', note: 'C4', octave: 0, isPad: true }
+            };
+            
+            let state = {
+                bpm: 120,
+                isPlaying: false,
+                loop: true,
+                currentStep: 0,
+                gridResolution: 16,
+                tracks: {}
+            };
+
+            // --- AUDIO CONTEXT SETUP ---
+            let audioContext;
+            let masterGain;
+            const lookahead = 25.0; // ms
+            const scheduleAheadTime = 0.1; // sec
+            let nextNoteTime = 0.0;
+            let timerID;
+
+            function initAudio() {
+                if (audioContext) return;
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                masterGain = audioContext.createGain();
+                masterGain.connect(audioContext.destination);
+                
+                Object.keys(INSTRUMENTS).forEach(name => {
+                    state.tracks[name] = {
+                        steps: Array(state.gridResolution).fill(false),
+                        gain: audioContext.createGain(),
+                        panner: audioContext.createStereoPanner(),
+                        volume: 0.8,
+                        pan: 0,
+                        octave: INSTRUMENTS[name].octave || 0
+                    };
+                    state.tracks[name].gain.connect(state.tracks[name].panner);
+                    state.tracks[name].panner.connect(masterGain);
+                });
+            }
+
+            // --- UI ELEMENTS ---
+            const playBtn = document.getElementById('play-btn');
+            const stopBtn = document.getElementById('stop-btn');
+            const bpmSlider = document.getElementById('bpm');
+            const bpmValue = document.getElementById('bpm-value');
+            const loopToggle = document.getElementById('loop-toggle');
+            const exportBtn = document.getElementById('export-json');
+            const importBtn = document.getElementById('import-json');
+            const importFile = document.getElementById('import-file');
+            const sequencerContainer = document.getElementById('sequencer');
+            const gridResolutionSelector = document.getElementById('grid-resolution');
+
+            // --- UI BUILDER ---
+            function buildUI() {
+                sequencerContainer.innerHTML = '';
+                Object.keys(INSTRUMENTS).forEach(name => {
+                    const trackEl = document.createElement('div');
+                    trackEl.className = 'track grid grid-cols-[100px_1fr_250px] gap-4 items-center mb-2';
+                    trackEl.dataset.instrument = name;
+
+                    // Label
+                    const labelEl = document.createElement('div');
+                    labelEl.className = 'instrument-label text-gray-400';
+                    labelEl.textContent = name;
+
+                    // Sequencer Grid
+                    const gridEl = document.createElement('div');
+                    gridEl.className = 'sequencer-grid';
+                    gridEl.style.gridTemplateColumns = `repeat(${state.gridResolution}, 1fr)`;
+                    
+                    for (let i = 0; i < state.gridResolution; i++) {
+                        const stepEl = document.createElement('div');
+                        stepEl.className = 'step';
+                        stepEl.dataset.step = i;
+                        if (state.tracks[name] && state.tracks[name].steps[i]) {
+                            stepEl.classList.add('active');
+                        }
+                        stepEl.addEventListener('click', () => toggleStep(name, i));
+                        gridEl.appendChild(stepEl);
+                    }
+
+                    // Controls
+                    const controlsEl = document.createElement('div');
+                    controlsEl.className = 'controls flex items-center gap-3';
+                    
+                    // Volume
+                    controlsEl.innerHTML += `
+                        <div class="flex flex-col items-center" title="Volume">
+                            <label class="text-xs">VOL</label>
+                            <input type="range" min="0" max="1" step="0.01" value="${state.tracks[name] ? state.tracks[name].volume : 0.8}" data-control="volume">
+                        </div>
+                        <div class="flex flex-col items-center" title="Pan">
+                            <label class="text-xs">PAN</label>
+                            <input type="range" min="-1" max="1" step="0.01" value="${state.tracks[name] ? state.tracks[name].pan : 0}" data-control="pan">
+                        </div>
+                    `;
+
+                    // Octave for synths
+                    if (INSTRUMENTS[name].type === 'synth') {
+                        controlsEl.innerHTML += `
+                            <div class="flex flex-col items-center" title="Octave">
+                                <label class="text-xs">OCT</label>
+                                <input type="range" min="-2" max="2" step="1" value="${state.tracks[name] ? state.tracks[name].octave : 0}" data-control="octave">
+                            </div>
+                        `;
+                    }
+
+                    trackEl.appendChild(labelEl);
+                    trackEl.appendChild(gridEl);
+                    trackEl.appendChild(controlsEl);
+                    sequencerContainer.appendChild(trackEl);
+                });
+                updatePlayhead();
+            }
+
+            // --- EVENT HANDLERS & LOGIC ---
+            function toggleStep(instrument, step) {
+                initAudio();
+                state.tracks[instrument].steps[step] = !state.tracks[instrument].steps[step];
+                const stepEl = document.querySelector(`.track[data-instrument="${instrument}"] .step[data-step="${step}"]`);
+                stepEl.classList.toggle('active');
+                saveToLocalStorage();
+            }
+
+            function handleControlChange(e) {
+                if (!e.target.dataset.control) return;
+                initAudio();
+                const instrument = e.target.closest('.track').dataset.instrument;
+                const control = e.target.dataset.control;
+                const value = parseFloat(e.target.value);
+
+                state.tracks[instrument][control] = value;
+
+                if (control === 'volume') {
+                    state.tracks[instrument].gain.gain.setValueAtTime(value, audioContext.currentTime);
+                } else if (control === 'pan') {
+                    state.tracks[instrument].panner.pan.setValueAtTime(value, audioContext.currentTime);
+                }
+                saveToLocalStorage();
+            }
+            
+            function play() {
+                if (state.isPlaying) return;
+                initAudio();
+                if (audioContext.state === 'suspended') {
+                    audioContext.resume();
+                }
+                state.isPlaying = true;
+                playBtn.textContent = 'Pause';
+                playBtn.classList.replace('bg-blue-500', 'bg-yellow-500');
+                nextNoteTime = audioContext.currentTime;
+                scheduler();
+            }
+
+            function stop() {
+                state.isPlaying = false;
+                playBtn.textContent = 'Play';
+                playBtn.classList.replace('bg-yellow-500', 'bg-blue-500');
+                clearTimeout(timerID);
+                state.currentStep = 0;
+                updatePlayhead();
+            }
+
+            function scheduler() {
+                while (nextNoteTime < audioContext.currentTime + scheduleAheadTime) {
+                    scheduleNote(state.currentStep, nextNoteTime);
+                    nextNote();
+                }
+                timerID = setTimeout(scheduler, lookahead);
+            }
+
+            function nextNote() {
+                const secondsPerBeat = 60.0 / state.bpm;
+                const noteDuration = secondsPerBeat / (state.gridResolution / 4); // e.g. 1/16th notes
+                nextNoteTime += noteDuration;
+
+                state.currentStep++;
+                if (state.currentStep >= state.gridResolution) {
+                    if (state.loop) {
+                        state.currentStep = 0;
+                    } else {
+                        stop();
+                    }
+                }
+            }
+
+            function scheduleNote(step, time) {
+                Object.keys(INSTRUMENTS).forEach(name => {
+                    if (state.tracks[name].steps[step]) {
+                        playSound(name, time);
+                    }
+                });
+                // Schedule UI update slightly ahead
+                setTimeout(() => requestAnimationFrame(updatePlayhead), (time - audioContext.currentTime) * 1000);
+            }
+            
+            function updatePlayhead() {
+                document.querySelectorAll('.step.playing').forEach(el => el.classList.remove('playing'));
+                if (state.isPlaying) {
+                    document.querySelectorAll(`.step[data-step="${state.currentStep}"]`).forEach(el => el.classList.add('playing'));
+                }
+            }
+
+            function playSound(instrument, time) {
+                const config = INSTRUMENTS[instrument];
+                const track = state.tracks[instrument];
+
+                if (config.type === 'drum') {
+                    const osc = audioContext.createOscillator();
+                    const gain = audioContext.createGain();
+                    osc.connect(gain);
+                    gain.connect(track.gain);
+
+                    osc.frequency.value = config.note;
+                    gain.gain.setValueAtTime(1, time);
+                    gain.gain.exponentialRampToValueAtTime(0.001, time + config.decay);
+                    osc.start(time);
+                    osc.stop(time + config.decay);
+                } else if (config.type === 'synth') {
+                    const osc = audioContext.createOscillator();
+                    osc.type = config.osc;
+                    
+                    const freq = noteToFreq(config.note, track.octave);
+                    osc.frequency.setValueAtTime(freq, time);
+
+                    const gain = audioContext.createGain();
+                    const attack = 0.01;
+                    const decay = config.isPad ? 0.5 : 0.1;
+                    const sustain = config.isPad ? 0.4 : 0.1;
+                    const release = config.isPad ? 0.8 : 0.2;
+                    const duration = (60 / state.bpm) / (state.gridResolution / 4);
+
+                    gain.gain.setValueAtTime(0, time);
+                    gain.gain.linearRampToValueAtTime(1, time + attack);
+                    gain.gain.linearRampToValueAtTime(sustain, time + attack + decay);
+                    gain.gain.setValueAtTime(sustain, time + duration - release);
+                    gain.gain.linearRampToValueAtTime(0, time + duration);
+
+                    osc.connect(gain);
+                    gain.connect(track.gain);
+                    osc.start(time);
+                    osc.stop(time + duration);
+                }
+            }
+            
+            function noteToFreq(note, octaveShift = 0) {
+                const A4 = 440;
+                const NOTES = { 'C': -9, 'C#': -8, 'D': -7, 'D#': -6, 'E': -5, 'F': -4, 'F#': -3, 'G': -2, 'G#': -1, 'A': 0, 'A#': 1, 'B': 2 };
+                const noteName = note.slice(0, -1).toUpperCase();
+                const octave = parseInt(note.slice(-1), 10) + octaveShift;
+                const semitone = NOTES[noteName];
+                return A4 * Math.pow(2, (octave - 4) + semitone / 12);
+            }
+
+            function updateBPM(e) {
+                state.bpm = e.target.value;
+                bpmValue.textContent = state.bpm;
+                saveToLocalStorage();
+            }
+            
+            function changeGridResolution(e) {
+                const newResolution = parseInt(e.target.value, 10);
+                const oldResolution = state.gridResolution;
+                state.gridResolution = newResolution;
+
+                Object.keys(state.tracks).forEach(name => {
+                    const oldSteps = state.tracks[name].steps;
+                    const newSteps = Array(newResolution).fill(false);
+                    const ratio = newResolution / oldResolution;
+                    for (let i = 0; i < oldResolution; i++) {
+                        if (oldSteps[i]) {
+                            const newIndex = Math.floor(i * ratio);
+                            if (newIndex < newResolution) {
+                                newSteps[newIndex] = true;
+                            }
+                        }
+                    }
+                    state.tracks[name].steps = newSteps;
+                });
+                
+                buildUI();
+                saveToLocalStorage();
+            }
+
+            function toggleLoop() {
+                state.loop = !state.loop;
+                loopToggle.textContent = `Loop: ${state.loop ? 'On' : 'Off'}`;
+                loopToggle.classList.toggle('bg-gray-600', !state.loop);
+                loopToggle.classList.toggle('bg-indigo-500', state.loop);
+                saveToLocalStorage();
+            }
+
+            // --- DATA MANAGEMENT ---
+            function exportJSON() {
+                const data = {
+                    bpm: state.bpm,
+                    gridResolution: state.gridResolution,
+                    tracks: {}
+                };
+                Object.keys(state.tracks).forEach(name => {
+                    data.tracks[name] = {
+                        steps: state.tracks[name].steps,
+                        volume: state.tracks[name].volume,
+                        pan: state.tracks[name].pan,
+                        octave: state.tracks[name].octave
+                    };
+                });
+                const jsonString = JSON.stringify(data, null, 2);
+                const blob = new Blob([jsonString], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'sequencer-pattern.json';
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+
+            function importJSON() {
+                importFile.click();
+            }
+
+            function handleFileImport(e) {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    try {
+                        const data = JSON.parse(event.target.result);
+                        loadState(data);
+                    } catch (error) {
+                        alert('Error parsing JSON file.');
+                        console.error(error);
+                    }
+                };
+                reader.readAsText(file);
+            }
+            
+            function loadState(data) {
+                stop();
+                
+                // Initialize audio if it hasn't been already
+                initAudio();
+
+                state.bpm = data.bpm || 120;
+                state.gridResolution = data.gridResolution || 16;
+                
+                bpmSlider.value = state.bpm;
+                bpmValue.textContent = state.bpm;
+                gridResolutionSelector.value = state.gridResolution;
+
+                Object.keys(INSTRUMENTS).forEach(name => {
+                    if (data.tracks && data.tracks[name]) {
+                        const trackData = data.tracks[name];
+                        state.tracks[name].steps = trackData.steps || Array(state.gridResolution).fill(false);
+                        state.tracks[name].volume = trackData.volume !== undefined ? trackData.volume : 0.8;
+                        state.tracks[name].pan = trackData.pan !== undefined ? trackData.pan : 0;
+                        state.tracks[name].octave = trackData.octave !== undefined ? trackData.octave : 0;
+                        
+                        // Ensure steps array has correct length after potential grid resolution change
+                        if (state.tracks[name].steps.length !== state.gridResolution) {
+                            const oldSteps = state.tracks[name].steps;
+                            const newSteps = Array(state.gridResolution).fill(false);
+                            const ratio = state.gridResolution / oldSteps.length;
+                            for (let i = 0; i < oldSteps.length; i++) {
+                                if(oldSteps[i]) {
+                                    const newIndex = Math.floor(i * ratio);
+                                    if (newIndex < state.gridResolution) {
+                                        newSteps[newIndex] = true;
+                                    }
+                                }
+                            }
+                            state.tracks[name].steps = newSteps;
+                        }
+                    }
+                });
+                
+                buildUI();
+                updateAllControls();
+                saveToLocalStorage();
+            }
+            
+            function updateAllControls() {
+                if (!audioContext) return;
+                Object.keys(state.tracks).forEach(name => {
+                    const track = state.tracks[name];
+                    if (track && track.gain && track.panner) {
+                        track.gain.gain.setValueAtTime(track.volume, audioContext.currentTime);
+                        track.panner.pan.setValueAtTime(track.pan, audioContext.currentTime);
+                    }
+                });
+            }
+
+            function saveToLocalStorage() {
+                try {
+                    const dataToSave = {
+                        bpm: state.bpm,
+                        gridResolution: state.gridResolution,
+                        loop: state.loop,
+                        tracks: {}
+                    };
+                    Object.keys(state.tracks).forEach(name => {
+                        if (state.tracks[name]) { // Ensure track exists
+                            dataToSave.tracks[name] = {
+                                steps: state.tracks[name].steps,
+                                volume: state.tracks[name].volume,
+                                pan: state.tracks[name].pan,
+                                octave: state.tracks[name].octave
+                            };
+                        }
+                    });
+                    localStorage.setItem('miniDawPattern', JSON.stringify(dataToSave));
+                } catch (e) {
+                    console.warn("Could not save to localStorage", e);
+                }
+            }
+
+            function loadFromLocalStorage() {
+                try {
+                    const savedData = localStorage.getItem('miniDawPattern');
+                    if (savedData) {
+                        const data = JSON.parse(savedData);
+                        loadState(data);
+                        if (data.loop !== undefined) {
+                            state.loop = data.loop;
+                            loopToggle.textContent = `Loop: ${state.loop ? 'On' : 'Off'}`;
+                            loopToggle.classList.toggle('bg-gray-600', !state.loop);
+                            loopToggle.classList.toggle('bg-indigo-500', state.loop);
+                        }
+                    }
+                } catch (e) {
+                    console.warn("Could not load from localStorage", e);
+                }
+            }
+
+            // --- INITIALIZATION ---
+            playBtn.addEventListener('click', () => {
+                if (state.isPlaying) {
+                    stop(); // Acts as a pause button that resets
+                } else {
+                    play();
+                }
+            });
+            stopBtn.addEventListener('click', stop);
+            bpmSlider.addEventListener('input', updateBPM);
+            loopToggle.addEventListener('click', toggleLoop);
+            exportBtn.addEventListener('click', exportJSON);
+            importBtn.addEventListener('click', importJSON);
+            importFile.addEventListener('change', handleFileImport);
+            sequencerContainer.addEventListener('input', handleControlChange);
+            gridResolutionSelector.addEventListener('change', changeGridResolution);
+
+            // Initial setup
+            loadFromLocalStorage(); // Try loading saved data first
+            buildUI(); // Then build the UI with the loaded or default state
+            updateAllControls();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Упрощенный секвенсор</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .step.active {
+            background-color: #3b82f6;
+        }
+        .step.active.current {
+            background-color: #10b981;
+            box-shadow: 0 0 10px #10b981;
+        }
+        .channel-fader::-webkit-slider-thumb {
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+        }
+        .tooltip {
+            position: relative;
+        }
+        .tooltip:hover::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 5px;
+            background: #000;
+            color: #fff;
+            border-radius: 3px;
+            white-space: nowrap;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen p-4">
+    <div class="container mx-auto max-w-6xl">
+        <h1 class="text-3xl font-bold mb-6 text-center">Упрощенный секвенсор</h1>
+        
+        <!-- Панель управления -->
+        <div class="bg-gray-800 p-4 rounded-lg mb-6 flex flex-wrap items-center justify-between">
+            <div class="flex items-center space-x-4 mb-4 md:mb-0">
+                <button id="playBtn" class="bg-green-600 hover:bg-green-700 px-4 py-2 rounded tooltip" data-tooltip="Воспроизведение">
+                    ▶️
+                </button>
+                <button id="stopBtn" class="bg-red-600 hover:bg-red-700 px-4 py-2 rounded tooltip" data-tooltip="Остановка">
+                    ⏹️
+                </button>
+                <label class="flex items-center space-x-2 tooltip" data-tooltip="Зациклить воспроизведение">
+                    <input type="checkbox" id="loopBtn">
+                    <span>🔁</span>
+                </label>
+            </div>
+            
+            <div class="flex items-center space-x-4">
+                <div class="tooltip" data-tooltip="Темп (BPM)">
+                    <label class="block text-sm">BPM</label>
+                    <input type="range" id="bpmSlider" min="60" max="200" value="120" class="w-32">
+                    <span id="bpmValue">120</span>
+                </div>
+                
+                <div class="tooltip" data-tooltip="Ритмическое деление">
+                    <label class="block text-sm">Деление</label>
+                    <select id="divisionSelect" class="bg-gray-700 text-white rounded px-2 py-1">
+                        <option value="4">1/4</option>
+                        <option value="8">1/8</option>
+                        <option value="16" selected>1/16</option>
+                        <option value="32">1/32</option>
+                    </select>
+                </div>
+            </div>
+            
+            <div class="flex items-center space-x-4 mt-4 md:mt-0">
+                <button id="exportBtn" class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded tooltip" data-tooltip="Экспорт паттерна">
+                    📥 Экспорт
+                </button>
+                <button id="importBtn" class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded tooltip" data-tooltip="Импорт паттерна">
+                    📤 Импорт
+                </button>
+                <input type="file" id="importFile" class="hidden" accept=".json">
+            </div>
+        </div>
+        
+        <!-- Сетка секвенсора -->
+        <div class="bg-gray-800 p-4 rounded-lg mb-6 overflow-x-auto">
+            <table class="w-full" id="sequencerGrid">
+                <thead>
+                    <tr>
+                        <th class="w-32 px-2 py-1 text-left">Инструмент</th>
+                        <!-- Шаги будут добавлены через JS -->
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Строки инструментов будут добавлены через JS -->
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- Регуляторы каналов -->
+        <div class="bg-gray-800 p-4 rounded-lg grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4" id="channelControls">
+            <!-- Регуляторы будут добавлены через JS -->
+        </div>
+    </div>
+
+    <script>
+        // Основной класс приложения
+        class Sequencer {
+            constructor() {
+                this.audioContext = null;
+                this.isPlaying = false;
+                this.currentStep = 0;
+                this.bpm = 120;
+                this.steps = 16;
+                this.division = 16; // 1/16 ноты по умолчанию
+                this.loop = true;
+                this.nextNoteTime = 0;
+                this.scheduleAheadTime = 0.1;
+                this.noteLength = 0.05;
+                this.timerID = null;
+                this.animationFrameID = null;
+                
+                // Инструменты и их настройки
+                this.instruments = [
+                    { name: 'Бас-барабан', type: 'sample', color: 'bg-red-500', sample: 'kick', volume: 0.8, pan: 0 },
+                    { name: 'Малый барабан', type: 'sample', color: 'bg-blue-500', sample: 'snare', volume: 0.7, pan: 0 },
+                    { name: 'Хай-хэт', type: 'sample', color: 'bg-green-500', sample: 'hihat', volume: 0.6, pan: 0 },
+                    { name: 'Бас', type: 'synth', color: 'bg-yellow-500', waveform: 'sine', octave: 0, volume: 0.5, pan: 0 },
+                    { name: 'Синт', type: 'synth', color: 'bg-purple-500', waveform: 'sawtooth', octave: 0, volume: 0.5, pan: 0 },
+                    { name: 'Пэд', type: 'synth', color: 'bg-pink-500', waveform: 'sine', octave: -1, volume: 0.4, pan: 0 }
+                ];
+                
+                // Паттерн (какие шаги активны для каждого инструмента)
+                this.pattern = {};
+                this.instruments.forEach((inst, i) => {
+                    this.pattern[i] = new Array(this.steps).fill(false);
+                });
+                
+                // Загруженные семплы
+                this.samples = {};
+                
+                this.init();
+            }
+            
+            // Инициализация приложения
+            async init() {
+                this.setupEventListeners();
+                this.createSequencerGrid();
+                this.createChannelControls();
+                await this.initAudio();
+                this.loadSamples();
+                
+                // Загрузка из localStorage, если есть сохраненные данные
+                this.loadFromLocalStorage();
+            }
+            
+            // Настройка обработчиков событий
+            setupEventListeners() {
+                document.getElementById('playBtn').addEventListener('click', () => this.togglePlay());
+                document.getElementById('stopBtn').addEventListener('click', () => this.stop());
+                document.getElementById('loopBtn').addEventListener('change', (e) => this.loop = e.target.checked);
+                
+                document.getElementById('bpmSlider').addEventListener('input', (e) => {
+                    this.bpm = parseInt(e.target.value);
+                    document.getElementById('bpmValue').textContent = this.bpm;
+                    this.saveToLocalStorage();
+                });
+                
+                document.getElementById('divisionSelect').addEventListener('change', (e) => {
+                    this.division = parseInt(e.target.value);
+                    this.updateGridSteps();
+                    this.saveToLocalStorage();
+                });
+                
+                document.getElementById('exportBtn').addEventListener('click', () => this.exportPattern());
+                document.getElementById('importBtn').addEventListener('click', () => document.getElementById('importFile').click());
+                document.getElementById('importFile').addEventListener('change', (e) => this.importPattern(e));
+                
+                // Сохранение при изменении паттерна
+                document.getElementById('sequencerGrid').addEventListener('change', () => {
+                    this.saveToLocalStorage();
+                });
+            }
+            
+            // Инициализация аудиоконтекста
+            async initAudio() {
+                try {
+                    this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    // Разблокировка аудио по первому взаимодействию пользователя
+                    document.addEventListener('click', () => {
+                        if (this.audioContext.state === 'suspended') {
+                            this.audioContext.resume();
+                        }
+                    }, { once: true });
+                } catch (e) {
+                    console.error('Web Audio API не поддерживается в этом браузере', e);
+                    alert('К сожалению, ваш браузер не поддерживает Web Audio API.');
+                }
+            }
+            
+            // Загрузка семплов
+            async loadSamples() {
+                // Простая генерация семплов вместо загрузки файлов
+                // В реальном приложении здесь должна быть загрузка реальных семплов
+                
+                // Бас-барабан
+                this.samples.kick = this.generateKick();
+                
+                // Малый барабан
+                this.samples.snare = this.generateSnare();
+                
+                // Хай-хэт
+                this.samples.hihat = this.generateHihat();
+            }
+            
+            // Генерация простого бас-барабана
+            generateKick() {
+                if (!this.audioContext) return null;
+                
+                const duration = 0.5;
+                const sampleRate = this.audioContext.sampleRate;
+                const frameCount = duration * sampleRate;
+                const buffer = this.audioContext.createBuffer(1, frameCount, sampleRate);
+                const data = buffer.getChannelData(0);
+                
+                for (let i = 0; i < frameCount; i++) {
+                    const t = i / sampleRate;
+                    // Простая имитация бас-барабана
+                    data[i] = Math.sin(t * 100 * Math.PI * 2) * Math.exp(-t * 10);
+                }
+                
+                return buffer;
+            }
+            
+            // Генерация простого малого барабана
+            generateSnare() {
+                if (!this.audioContext) return null;
+                
+                const duration = 0.3;
+                const sampleRate = this.audioContext.sampleRate;
+                const frameCount = duration * sampleRate;
+                const buffer = this.audioContext.createBuffer(1, frameCount, sampleRate);
+                const data = buffer.getChannelData(0);
+                
+                for (let i = 0; i < frameCount; i++) {
+                    const t = i / sampleRate;
+                    // Белый шум с огибающей
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-t * 15);
+                }
+                
+                return buffer;
+            }
+            
+            // Генерация простого хай-хэта
+            generateHihat() {
+                if (!this.audioContext) return null;
+                
+                const duration = 0.1;
+                const sampleRate = this.audioContext.sampleRate;
+                const frameCount = duration * sampleRate;
+                const buffer = this.audioContext.createBuffer(1, frameCount, sampleRate);
+                const data = buffer.getChannelData(0);
+                
+                for (let i = 0; i < frameCount; i++) {
+                    const t = i / sampleRate;
+                    // Высокочастотный шум с быстрым затуханием
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-t * 50);
+                }
+                
+                return buffer;
+            }
+            
+            // Создание сетки секвенсора
+            createSequencerGrid() {
+                const grid = document.getElementById('sequencerGrid');
+                const thead = grid.querySelector('thead tr');
+                const tbody = grid.querySelector('tbody');
+                
+                // Очистка предыдущих шагов
+                thead.innerHTML = '<th class="w-32 px-2 py-1 text-left">Инструмент</th>';
+                tbody.innerHTML = '';
+                
+                // Добавление шагов в заголовок
+                for (let i = 0; i < this.steps; i++) {
+                    const th = document.createElement('th');
+                    th.className = 'w-8 h-8 text-xs';
+                    th.textContent = i + 1;
+                    thead.appendChild(th);
+                }
+                
+                // Добавление строк для каждого инструмента
+                this.instruments.forEach((instrument, instIndex) => {
+                    const row = document.createElement('tr');
+                    row.className = 'channel-row';
+                    
+                    // Название инструмента
+                    const nameCell = document.createElement('td');
+                    nameCell.className = 'px-2 py-1 font-medium';
+                    nameCell.textContent = instrument.name;
+                    row.appendChild(nameCell);
+                    
+                    // Шаги для инструмента
+                    for (let step = 0; step < this.steps; step++) {
+                        const stepCell = document.createElement('td');
+                        stepCell.className = 'p-1';
+                        
+                        const stepButton = document.createElement('button');
+                        stepButton.className = `step w-6 h-6 rounded-full border border-gray-600 ${this.pattern[instIndex][step] ? 'active ' + instrument.color : 'bg-gray-700'}`;
+                        stepButton.dataset.inst = instIndex;
+                        stepButton.dataset.step = step;
+                        stepButton.addEventListener('click', () => this.toggleStep(instIndex, step));
+                        
+                        stepCell.appendChild(stepButton);
+                        row.appendChild(stepCell);
+                    }
+                    
+                    tbody.appendChild(row);
+                });
+            }
+            
+            // Создание регуляторов для каналов
+            createChannelControls() {
+                const container = document.getElementById('channelControls');
+                container.innerHTML = '';
+                
+                this.instruments.forEach((instrument, index) => {
+                    const control = document.createElement('div');
+                    control.className = 'channel-control bg-gray-700 p-3 rounded-lg';
+                    
+                    control.innerHTML = `
+                        <h3 class="font-medium mb-2">${instrument.name}</h3>
+                        <div class="mb-2">
+                            <label class="block text-xs mb-1">Громкость</label>
+                            <input type="range" min="0" max="1" step="0.01" value="${instrument.volume}" 
+                                class="channel-fader volume w-full" data-inst="${index}" data-type="volume">
+                        </div>
+                        <div class="mb-2">
+                            <label class="block text-xs mb-1">Панорама</label>
+                            <input type="range" min="-1" max="1" step="0.01" value="${instrument.pan}" 
+                                class="channel-fader pan w-full" data-inst="${index}" data-type="pan">
+                        </div>
+                        ${instrument.type === 'synth' ? `
+                        <div class="mb-2">
+                            <label class="block text-xs mb-1">Октава</label>
+                            <input type="range" min="-2" max="2" step="1" value="${instrument.octave}" 
+                                class="channel-fader octave w-full" data-inst="${index}" data-type="octave">
+                        </div>
+                        ` : ''}
+                    `;
+                    
+                    container.appendChild(control);
+                });
+                
+                // Назначение обработчиков для регуляторов
+                document.querySelectorAll('.channel-fader').forEach(fader => {
+                    fader.addEventListener('input', (e) => {
+                        const instIndex = parseInt(e.target.dataset.inst);
+                        const type = e.target.dataset.type;
+                        const value = parseFloat(e.target.value);
+                        
+                        this.instruments[instIndex][type] = value;
+                        this.saveToLocalStorage();
+                    });
+                });
+            }
+            
+            // Обновление количества шагов в сетке
+            updateGridSteps() {
+                this.steps = this.division;
+                this.pattern = {};
+                
+                this.instruments.forEach((inst, i) => {
+                    // Сохраняем существующие шаги или создаем новые
+                    const oldPattern = this.pattern[i] || new Array(this.steps).fill(false);
+                    this.pattern[i] = new Array(this.steps).fill(false);
+                    
+                    // Копируем старые значения, если они есть
+                    for (let j = 0; j < Math.min(oldPattern.length, this.steps); j++) {
+                        this.pattern[i][j] = oldPattern[j];
+                    }
+                });
+                
+                this.createSequencerGrid();
+                this.saveToLocalStorage();
+            }
+            
+            // Переключение шага
+            toggleStep(instIndex, step) {
+                this.pattern[instIndex][step] = !this.pattern[instIndex][step];
+                
+                const stepButton = document.querySelector(`.step[data-inst="${instIndex}"][data-step="${step}"]`);
+                if (this.pattern[instIndex][step]) {
+                    stepButton.classList.add('active', this.instruments[instIndex].color);
+                    // Воспроизведение звука при клике для предпрослушивания
+                    this.playSound(instIndex);
+                } else {
+                    stepButton.classList.remove('active', this.instruments[instIndex].color);
+                }
+                
+                this.saveToLocalStorage();
+            }
+            
+            // Воспроизведение/пауза
+            togglePlay() {
+                if (this.isPlaying) {
+                    this.stop();
+                } else {
+                    this.play();
+                }
+            }
+            
+            // Начать воспроизведение
+            play() {
+                if (!this.audioContext) {
+                    this.initAudio();
+                    return;
+                }
+                
+                this.isPlaying = true;
+                this.currentStep = 0;
+                this.nextNoteTime = this.audioContext.currentTime;
+                
+                // Запуск планировщика
+                this.scheduler();
+                
+                // Обновление UI
+                document.getElementById('playBtn').textContent = '⏸️';
+            }
+            
+            // Остановить воспроизведение
+            stop() {
+                this.isPlaying = false;
+                this.currentStep = 0;
+                
+                // Остановка планировщика
+                if (this.timerID) {
+                    clearTimeout(this.timerID);
+                    this.timerID = null;
+                }
+                
+                if (this.animationFrameID) {
+                    cancelAnimationFrame(this.animationFrameID);
+                    this.animationFrameID = null;
+                }
+                
+                // Сброс индикатора текущего шага
+                document.querySelectorAll('.step.current').forEach(step => {
+                    step.classList.remove('current');
+                });
+                
+                // Обновление UI
+                document.getElementById('playBtn').textContent = '▶️';
+            }
+            
+            // Планировщик воспроизведения
+            scheduler() {
+                if (!this.isPlaying) return;
+                
+                // Пока есть время для планирования вперед
+                while (this.nextNoteTime < this.audioContext.currentTime + this.scheduleAheadTime) {
+                    // Воспроизведение звуков для текущего шага
+                    this.scheduleNote(this.currentStep);
+                    
+                    // Переход к следующему шагу
+                    this.nextNote();
+                }
+                
+                // Запуск следующего планировщика
+                this.timerID = setTimeout(() => this.scheduler(), 50);
+                
+                // Анимация индикатора текущего шага
+                this.animatePlayhead();
+            }
+            
+            // Планирование звуков для шага
+            scheduleNote(step) {
+                this.instruments.forEach((instrument, instIndex) => {
+                    if (this.pattern[instIndex][step]) {
+                        this.playSound(instIndex);
+                    }
+                });
+            }
+            
+            // Воспроизведение звука инструмента
+            playSound(instIndex) {
+                if (!this.audioContext) return;
+                
+                const instrument = this.instruments[instIndex];
+                
+                if (instrument.type === 'sample') {
+                    // Воспроизведение семпла
+                    this.playSample(instrument.sample, instrument.volume, instrument.pan);
+                } else {
+                    // Воспроизведение синтезированного звука
+                    const baseFreq = 220 * Math.pow(2, instrument.octave); // A3 = 220Hz
+                    this.playSynth(instrument.waveform, baseFreq, instrument.volume, instrument.pan);
+                }
+            }
+            
+            // Воспроизведение семпла
+            playSample(sampleName, volume, pan) {
+                const sample = this.samples[sampleName];
+                if (!sample) return;
+                
+                const source = this.audioContext.createBufferSource();
+                source.buffer = sample;
+                
+                const gainNode = this.audioContext.createGain();
+                gainNode.gain.value = volume;
+                
+                const pannerNode = this.audioContext.createStereoPanner();
+                pannerNode.pan.value = pan;
+                
+                source.connect(gainNode);
+                gainNode.connect(pannerNode);
+                pannerNode.connect(this.audioContext.destination);
+                
+                source.start();
+            }
+            
+            // Воспроизведение синтезированного звука
+            playSynth(waveform, frequency, volume, pan) {
+                const oscillator = this.audioContext.createOscillator();
+                oscillator.type = waveform;
+                oscillator.frequency.value = frequency;
+                
+                const gainNode = this.audioContext.createGain();
+                gainNode.gain.value = volume;
+                
+                const pannerNode = this.audioContext.createStereoPanner();
+                pannerNode.pan.value = pan;
+                
+                // Огибающая для более естественного звучания
+                const now = this.audioContext.currentTime;
+                gainNode.gain.setValueAtTime(volume, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(pannerNode);
+                pannerNode.connect(this.audioContext.destination);
+                
+                oscillator.start();
+                oscillator.stop(now + 0.5);
+            }
+            
+            // Переход к следующему шагу
+            nextNote() {
+                // Вычисление длительности шага в секундах
+                const secondsPerBeat = 60.0 / this.bpm;
+                const stepLength = secondsPerBeat / (this.division / 4); // Для 1/16 нот division=16
+                
+                this.nextNoteTime += stepLength;
+                
+                // Увеличение номера шага
+                this.currentStep++;
+                
+                // Если достигнут конец паттерна
+                if (this.currentStep >= this.steps) {
+                    this.currentStep = 0;
+                    
+                    // Остановка, если не зациклено
+                    if (!this.loop) {
+                        this.stop();
+                    }
+                }
+            }
+            
+            // Анимация индикатора текущего шага
+            animatePlayhead() {
+                // Удаление предыдущего индикатора
+                document.querySelectorAll('.step.current').forEach(step => {
+                    step.classList.remove('current');
+                });
+                
+                // Добавление индикатора к текущему шагу
+                document.querySelectorAll('.step').forEach(step => {
+                    const instIndex = parseInt(step.dataset.inst);
+                    const stepIndex = parseInt(step.dataset.step);
+                    
+                    if (stepIndex === this.currentStep) {
+                        step.classList.add('current');
+                    }
+                });
+                
+                if (this.isPlaying) {
+                    this.animationFrameID = requestAnimationFrame(() => this.animatePlayhead());
+                }
+            }
+            
+            // Экспорт паттерна в JSON
+            exportPattern() {
+                const data = {
+                    pattern: this.pattern,
+                    instruments: this.instruments,
+                    bpm: this.bpm,
+                    division: this.division
+                };
+                
+                const json = JSON.stringify(data);
+                const blob = new Blob([json], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'pattern.json';
+                a.click();
+                
+                URL.revokeObjectURL(url);
+            }
+            
+            // Импорт паттерна из JSON
+            importPattern(event) {
+                const file = event.target.files[0];
+                if (!file) return;
+                
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = JSON.parse(e.target.result);
+                        
+                        // Обновление данных
+                        if (data.pattern) this.pattern = data.pattern;
+                        if (data.instruments) this.instruments = data.instruments;
+                        if (data.bpm) {
+                            this.bpm = data.bpm;
+                            document.getElementById('bpmSlider').value = this.bpm;
+                            document.getElementById('bpmValue').textContent = this.bpm;
+                        }
+                        if (data.division) {
+                            this.division = data.division;
+                            document.getElementById('divisionSelect').value = this.division;
+                        }
+                        
+                        // Обновление UI
+                        this.createSequencerGrid();
+                        this.createChannelControls();
+                        this.saveToLocalStorage();
+                        
+                    } catch (error) {
+                        console.error('Ошибка при импорте паттерна', error);
+                        alert('Не удалось импортировать паттерн. Файл может быть поврежден.');
+                    }
+                };
+                
+                reader.readAsText(file);
+                event.target.value = ''; // Сброс значения input
+            }
+            
+            // Сохранение в localStorage
+            saveToLocalStorage() {
+                const data = {
+                    pattern: this.pattern,
+                    instruments: this.instruments,
+                    bpm: this.bpm,
+                    division: this.division
+                };
+                
+                localStorage.setItem('sequencerData', JSON.stringify(data));
+            }
+            
+            // Загрузка из localStorage
+            loadFromLocalStorage() {
+                const data = localStorage.getItem('sequencerData');
+                if (!data) return;
+                
+                try {
+                    const parsedData = JSON.parse(data);
+                    
+                    if (parsedData.pattern) this.pattern = parsedData.pattern;
+                    if (parsedData.instruments) this.instruments = parsedData.instruments;
+                    if (parsedData.bpm) {
+                        this.bpm = parsedData.bpm;
+                        document.getElementById('bpmSlider').value = this.bpm;
+                        document.getElementById('bpmValue').textContent = this.bpm;
+                    }
+                    if (parsedData.division) {
+                        this.division = parsedData.division;
+                        document.getElementById('divisionSelect').value = this.division;
+                        this.updateGridSteps();
+                    }
+                    
+                    // Обновление UI
+                    this.createSequencerGrid();
+                    this.createChannelControls();
+                    
+                } catch (error) {
+                    console.error('Ошибка при загрузке из localStorage', error);
+                }
+            }
+        }
+        
+        // Инициализация приложения после загрузки DOM
+        document.addEventListener('DOMContentLoaded', () => {
+            window.sequencer = new Sequencer();
+        });
+    </script>
+</body>
+</html>

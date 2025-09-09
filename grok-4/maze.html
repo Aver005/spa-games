@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Maze Bomb Challenge</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f3f4f6; }
+        #game-container { position: relative; }
+        canvas { background-color: #ffffff; border: 2px solid #e5e7eb; }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen">
+    <div class="text-center mb-4">
+        <h1 class="text-3xl font-bold mb-2">Maze Bomb Challenge</h1>
+        <div class="flex justify-center space-x-4 mb-2">
+            <span id="level-display" class="text-lg">Level: 1</span>
+            <span id="bombs-display" class="text-lg">Bombs: 0</span>
+            <span id="lives-display" class="text-lg">Lives: 3</span>
+        </div>
+        <button id="start-btn" class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600">Start</button>
+        <button id="pause-btn" class="px-4 py-2 bg-yellow-500 text-white rounded hover:bg-yellow-600 disabled:opacity-50" disabled>Pause</button>
+        <button id="restart-btn" class="px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600">Restart</button>
+        <div id="feedback" class="mt-2 text-lg font-semibold"></div>
+    </div>
+    <canvas id="maze-canvas" width="400" height="400"></canvas>
+    
+    <script>
+        // Game constants
+        const CELL_SIZE = 20;
+        const BASE_SIZE = 10; // Base maze size, increases with level
+        const BASE_BOMBS = 3; // Base number of bombs, increases with level
+        const PLAYER_SPEED = 0.05; // Progress per frame (0-1 per cell)
+        const LIVES = 3;
+        
+        // Game state
+        let level = 1;
+        let lives = LIVES;
+        let maze = [];
+        let path = [];
+        let playerProgress = 0;
+        let bombs = [];
+        let activeBombIndex = 0;
+        let gameRunning = false;
+        let gamePaused = false;
+        
+        const canvas = document.getElementById('maze-canvas');
+        const ctx = canvas.getContext('2d');
+        const feedback = document.getElementById('feedback');
+        
+        // Update UI
+        function updateUI() {
+            document.getElementById('level-display').textContent = `Level: ${level}`;
+            document.getElementById('bombs-display').textContent = `Bombs left: ${bombs.filter(b => !b.destroyed).length}`;
+            document.getElementById('lives-display').textContent = `Lives: ${lives}`;
+        }
+        
+        // Generate maze using DFS
+        function generateMaze(size) {
+            const width = size * 2 + 1;
+            const height = size * 2 + 1;
+            maze = Array(height).fill().map(() => Array(width).fill(1)); // 1 = wall
+            
+            function carve(x, y) {
+                maze[y][x] = 0; // 0 = path
+                const dirs = [[0, -2], [2, 0], [0, 2], [-2, 0]];
+                dirs.sort(() => Math.random() - 0.5);
+                for (let [dx, dy] of dirs) {
+                    const nx = x + dx, ny = y + dy;
+                    if (nx > 0 && nx < width - 1 && ny > 0 && ny < height - 1 && maze[ny][nx] === 1) {
+                        maze[y + dy/2][x + dx/2] = 0;
+                        carve(nx, ny);
+                    }
+                }
+            }
+            carve(1, 1);
+            maze[height - 2][width - 2] = 0; // Exit
+            return maze;
+        }
+        
+        // Find path from start to exit using BFS
+        function findPath() {
+            const start = {x: 1, y: 1};
+            const end = {x: maze[0].length - 2, y: maze.length - 2};
+            const queue = [{pos: start, path: [start]}];
+            const visited = new Set();
+            visited.add(`${start.x},${start.y}`);
+            
+            while (queue.length) {
+                const {pos, path: currentPath} = queue.shift();
+                if (pos.x === end.x && pos.y === end.y) return currentPath;
+                const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+                for (let [dx, dy] of dirs) {
+                    const nx = pos.x + dx, ny = pos.y + dy;
+                    if (nx >= 0 && nx < maze[0].length && ny >= 0 && ny < maze.length && maze[ny][nx] === 0 && !visited.has(`${nx},${ny}`)) {
+                        visited.add(`${nx},${ny}`);
+                        queue.push({pos: {x: nx, y: ny}, path: [...currentPath, {x: nx, y: ny}]});
+                    }
+                }
+            }
+            return [];
+        }
+        
+        // Spawn bombs on the path
+        function spawnBombs() {
+            bombs = [];
+            const numBombs = BASE_BOMBS + level - 1;
+            const pathLength = path.length;
+            for (let i = 0; i < numBombs; i++) {
+                const posIndex = Math.floor(pathLength * (i + 1) / (numBombs + 1));
+                bombs.push({pos: path[posIndex], destroyed: false});
+            }
+            activeBombIndex = 0;
+        }
+        
+        // Start new level
+        function startLevel() {
+            const size = BASE_SIZE + level - 1;
+            generateMaze(size);
+            path = findPath();
+            if (path.length === 0) return startLevel(); // Regenerate if no path
+            spawnBombs();
+            playerProgress = 0;
+            canvas.width = maze[0].length * CELL_SIZE;
+            canvas.height = maze.length * CELL_SIZE;
+            updateUI();
+            feedback.textContent = '';
+            gameRunning = true;
+            gamePaused = false;
+            document.getElementById('start-btn').disabled = true;
+            document.getElementById('pause-btn').disabled = false;
+            document.getElementById('pause-btn').textContent = 'Pause';
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // Game loop
+        function gameLoop() {
+            if (!gameRunning || gamePaused) return;
+            playerProgress += PLAYER_SPEED;
+            const intProgress = Math.floor(playerProgress);
+            if (intProgress >= path.length - 1) {
+                if (activeBombIndex >= bombs.length) {
+                    feedback.textContent = 'Level Complete!';
+                    level++;
+                    gameRunning = false;
+                    document.getElementById('start-btn').disabled = false;
+                } else {
+                    missBomb();
+                }
+            } else {
+                // Check if passed active bomb
+                if (activeBombIndex < bombs.length && intProgress > path.indexOf(bombs[activeBombIndex].pos)) {
+                    if (!bombs[activeBombIndex].destroyed) missBomb();
+                }
+            }
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // Handle missing a bomb
+        function missBomb() {
+            lives--;
+            updateUI();
+            if (lives <= 0) {
+                feedback.textContent = 'Game Over!';
+                gameRunning = false;
+                document.getElementById('restart-btn').disabled = false;
+            } else {
+                feedback.textContent = 'Missed Bomb! Level Reset.';
+                startLevel();
+            }
+        }
+        
+        // Draw the scene
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            // Draw maze
+            for (let y = 0; y < maze.length; y++) {
+                for (let x = 0; x < maze[y].length; x++) {
+                    if (maze[y][x] === 1) {
+                        ctx.fillStyle = '#374151';
+                        ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                    }
+                }
+            }
+            // Draw path (for visibility)
+            ctx.strokeStyle = '#93c5fd';
+            ctx.lineWidth = CELL_SIZE / 2;
+            ctx.beginPath();
+            path.forEach((p, i) => {
+                if (i === 0) ctx.moveTo(p.x * CELL_SIZE + CELL_SIZE / 2, p.y * CELL_SIZE + CELL_SIZE / 2);
+                else ctx.lineTo(p.x * CELL_SIZE + CELL_SIZE / 2, p.y * CELL_SIZE + CELL_SIZE / 2);
+            });
+            ctx.stroke();
+            // Draw player
+            const prog = playerProgress % 1;
+            const curr = path[Math.floor(playerProgress)];
+            const next = path[Math.min(Math.floor(playerProgress) + 1, path.length - 1)];
+            const px = curr.x * CELL_SIZE + CELL_SIZE / 2 + (next.x - curr.x) * prog * CELL_SIZE;
+            const py = curr.y * CELL_SIZE + CELL_SIZE / 2 + (next.y - curr.y) * prog * CELL_SIZE;
+            ctx.fillStyle = '#3b82f6';
+            ctx.beginPath();
+            ctx.arc(px, py, CELL_SIZE / 3, 0, 2 * Math.PI);
+            ctx.fill();
+            // Draw bombs
+            bombs.forEach((b, i) => {
+                if (!b.destroyed && i <= activeBombIndex) {
+                    ctx.fillStyle = i === activeBombIndex ? '#ef4444' : '#fca5a5';
+                    ctx.beginPath();
+                    ctx.arc(b.pos.x * CELL_SIZE + CELL_SIZE / 2, b.pos.y * CELL_SIZE + CELL_SIZE / 2, CELL_SIZE / 4, 0, 2 * Math.PI);
+                    ctx.fill();
+                }
+            });
+        }
+        
+        // Handle bomb click
+        canvas.addEventListener('click', (e) => {
+            if (!gameRunning || gamePaused || activeBombIndex >= bombs.length) return;
+            const rect = canvas.getBoundingClientRect();
+            const clickX = (e.clientX - rect.left) / CELL_SIZE;
+            const clickY = (e.clientY - rect.top) / CELL_SIZE;
+            const bombPos = bombs[activeBombIndex].pos;
+            const dist = Math.hypot(clickX - bombPos.x - 0.5, clickY - bombPos.y - 0.5);
+            if (dist < 0.5 && playerProgress < path.indexOf(bombPos)) {
+                bombs[activeBombIndex].destroyed = true;
+                activeBombIndex++;
+                updateUI();
+                if (activeBombIndex === bombs.length && Math.floor(playerProgress) >= path.length - 2) {
+                    // Wait for player to reach exit
+                }
+            } else {
+                feedback.textContent = 'Wrong click!';
+                setTimeout(() => feedback.textContent = '', 1000);
+            }
+        });
+        
+        // Controls
+        document.getElementById('start-btn').addEventListener('click', startLevel);
+        document.getElementById('pause-btn').addEventListener('click', () => {
+            gamePaused = !gamePaused;
+            document.getElementById('pause-btn').textContent = gamePaused ? 'Resume' : 'Pause';
+            if (!gamePaused) requestAnimationFrame(gameLoop);
+        });
+        document.getElementById('restart-btn').addEventListener('click', () => {
+            level = 1;
+            lives = LIVES;
+            startLevel();
+        });
+        
+        // Keyboard accessibility (space to pause/resume)
+        document.addEventListener('keydown', (e) => {
+            if (e.key === ' ') {
+                document.getElementById('pause-btn').click();
+            }
+        });
+        
+        // Initial setup
+        updateUI();
+    </script>
+</body>
+</html>

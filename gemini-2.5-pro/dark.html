@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Darkness</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 flex items-center justify-center h-screen">
+    <div id="game-container" class="relative">
+        <canvas id="game-canvas" width="1200" height="800" class="bg-black"></canvas>
+        <div id="buffs" class="absolute top-4 left-4 text-white"></div>
+        <div id="gameOver" class="hidden absolute inset-0 bg-black bg-opacity-50 justify-center items-center">
+            <div class="text-center">
+                <h2 class="text-4xl text-white font-bold mb-4">Game Over</h2>
+                <button id="restartBtn" class="px-4 py-2 bg-blue-500 text-white rounded">Restart</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DOM Elements ---
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const gameOverEl = document.getElementById('gameOver');
+        const restartBtn = document.getElementById('restartBtn');
+        const buffsEl = document.getElementById('buffs');
+
+        // --- Game State and Configuration ---
+        const game = {
+            width: canvas.width,
+            height: canvas.height,
+            player: {
+                x: canvas.width / 2,
+                y: canvas.height / 2,
+                radius: 10,
+                speed: 5,
+                color: 'white'
+            },
+            flashlight: {
+                radius: 150, // Base radius
+                brightness: 1, // Base brightness
+            },
+            mouse: {
+                x: canvas.width / 2,
+                y: canvas.height / 2
+            },
+            keys: {},
+            isGameOver: false,
+            collectibles: [],
+            walls: [],
+            traps: [],
+            enemies: [],
+            buffs: [],
+        };
+
+        // --- Drawing Functions ---
+
+        /**
+         * Draws the player character on the canvas.
+         */
+        function drawPlayer() {
+            ctx.beginPath();
+            ctx.arc(game.player.x, game.player.y, game.player.radius, 0, Math.PI * 2);
+            ctx.fillStyle = game.player.color;
+            ctx.fill();
+        }
+
+        /**
+         * Creates a specified number of walls at random positions.
+         * @param {number} count - The number of walls to create.
+         */
+        function createWalls(count) {
+            for (let i = 0; i < count; i++) {
+                game.walls.push({
+                    x: Math.random() * (game.width - 100),
+                    y: Math.random() * (game.height - 20),
+                    width: 100,
+                    height: 20,
+                    color: 'gray'
+                });
+            }
+        }
+
+        /**
+         * Draws the walls on the canvas if they are within the flashlight radius.
+         */
+        function drawWalls() {
+            game.walls.forEach(w => {
+                if (getDistance(w.x + w.width / 2, w.y + w.height / 2, game.mouse.x, game.mouse.y) < game.flashlight.radius + Math.max(w.width, w.height)) {
+                    ctx.fillStyle = w.color;
+                    ctx.fillRect(w.x, w.y, w.width, w.height);
+                }
+            });
+        }
+
+        // --- Update and Movement Functions ---
+
+        /**
+         * Updates the player's position based on keyboard input and handles wall collisions.
+         */
+        function updatePlayerPosition() {
+            const prevX = game.player.x;
+            const prevY = game.player.y;
+
+            if (game.keys['w']) game.player.y -= game.player.speed;
+            if (game.keys['s']) game.player.y += game.player.speed;
+            if (game.keys['a']) game.player.x -= game.player.speed;
+            if (game.keys['d']) game.player.x += game.player.speed;
+
+            // Check for wall collisions
+            for (const wall of game.walls) {
+                if (
+                    game.player.x < wall.x + wall.width &&
+                    game.player.x + game.player.radius > wall.x &&
+                    game.player.y < wall.y + wall.height &&
+                    game.player.y + game.player.radius > wall.y
+                ) {
+                    game.player.x = prevX;
+                    game.player.y = prevY;
+                    break; // Stop checking after first collision
+                }
+            }
+
+            // Keep player within bounds
+            game.player.x = Math.max(game.player.radius, Math.min(game.width - game.player.radius, game.player.x));
+            game.player.y = Math.max(game.player.radius, Math.min(game.height - game.player.radius, game.player.y));
+        }
+
+        /**
+         * Calculates the distance between two points.
+         * @param {number} x1 - X-coordinate of the first point.
+         * @param {number} y1 - Y-coordinate of the first point.
+         * @param {number} x2 - X-coordinate of the second point.
+         * @param {number} y2 - Y-coordinate of the second point.
+         * @returns {number} The distance between the two points.
+         */
+        function getDistance(x1, y1, x2, y2) {
+            return Math.sqrt(Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2));
+        }
+
+        /**
+         * Updates the flashlight's radius and brightness based on the distance between the player and the mouse.
+         */
+        function updateFlashlight() {
+            const distance = getDistance(game.player.x, game.player.y, game.mouse.x, game.mouse.y);
+            const maxDistance = 400; // The distance at which the flashlight is at its weakest
+            const distanceFactor = Math.min(1, distance / maxDistance);
+
+            const baseRadius = 150;
+            const minRadius = 75;
+            game.flashlight.radius = baseRadius - (distanceFactor * (baseRadius - minRadius));
+
+            const baseBrightness = 1.0;
+            const minBrightness = 0.3;
+            game.flashlight.brightness = baseBrightness - (distanceFactor * (baseBrightness - minBrightness));
+        }
+
+        /**
+         * Renders the darkness effect, with a light circle around the mouse cursor.
+         */
+        function drawDarkness() {
+            ctx.save();
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.fillStyle = 'black';
+            ctx.fillRect(0, 0, game.width, game.height);
+
+            ctx.globalCompositeOperation = 'destination-out';
+            const gradient = ctx.createRadialGradient(
+                game.mouse.x, game.mouse.y, 0,
+                game.mouse.x, game.mouse.y, game.flashlight.radius
+            );
+            gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            gradient.addColorStop(0.8, 'rgba(255, 255, 255, 0.5)');
+            gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+            ctx.fillStyle = gradient;
+            ctx.globalAlpha = game.flashlight.brightness;
+            ctx.beginPath();
+            ctx.arc(game.mouse.x, game.mouse.y, game.flashlight.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // --- Game Object Creation and Drawing ---
+
+        /**
+         * Creates a specified number of collectibles at random positions.
+         * @param {number} count - The number of collectibles to create.
+         */
+        function createCollectibles(count) {
+            for (let i = 0; i < count; i++) {
+                game.collectibles.push({
+                    x: Math.random() * game.width,
+                    y: Math.random() * game.height,
+                    radius: 8,
+                    color: 'gold',
+                    type: Math.random() > 0.5 ? 'radius' : 'brightness'
+                });
+            }
+        }
+
+        /**
+         * Draws the collectibles on the canvas if they are within the flashlight radius.
+         */
+        function drawCollectibles() {
+            game.collectibles.forEach(c => {
+                if (getDistance(c.x, c.y, game.mouse.x, game.mouse.y) < game.flashlight.radius) {
+                    ctx.beginPath();
+                    ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = c.color;
+                    ctx.fill();
+                }
+            });
+        }
+
+        /**
+         * Creates a specified number of traps at random positions.
+         * @param {number} count - The number of traps to create.
+         */
+        function createTraps(count) {
+            for (let i = 0; i < count; i++) {
+                game.traps.push({
+                    x: Math.random() * game.width,
+                    y: Math.random() * game.height,
+                    radius: 12,
+                    color: 'red'
+                });
+            }
+        }
+
+        /**
+         * Draws the traps on the canvas if they are within the flashlight radius.
+         */
+        function drawTraps() {
+            game.traps.forEach(t => {
+                if (getDistance(t.x, t.y, game.mouse.x, game.mouse.y) < game.flashlight.radius) {
+                    ctx.beginPath();
+                    ctx.arc(t.x, t.y, t.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = t.color;
+                    ctx.fill();
+                }
+            });
+        }
+
+        /**
+         * Creates a specified number of enemies at random positions.
+         * @param {number} count - The number of enemies to create.
+         */
+        function createEnemies(count) {
+            for (let i = 0; i < count; i++) {
+                game.enemies.push({
+                    x: Math.random() * game.width,
+                    y: Math.random() * game.height,
+                    radius: 12,
+                    speed: 1,
+                    color: 'green'
+                });
+            }
+        }
+
+        /**
+         * Draws the enemies on the canvas if they are within the flashlight radius.
+         */
+        function drawEnemies() {
+            game.enemies.forEach(e => {
+                if (getDistance(e.x, e.y, game.mouse.x, game.mouse.y) < game.flashlight.radius) {
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = e.color;
+                    ctx.fill();
+                }
+            });
+        }
+
+        /**
+         * Updates the position of enemies, making them move towards the player.
+         */
+        function updateEnemies() {
+            game.enemies.forEach(e => {
+                const angle = Math.atan2(game.player.y - e.y, game.player.x - e.x);
+                e.x += Math.cos(angle) * e.speed;
+                e.y += Math.sin(angle) * e.speed;
+            });
+        }
+
+        // --- Collision and Game State ---
+
+        /**
+         * Checks for collisions between the player and collectibles, traps, or enemies.
+         */
+        function checkCollisions() {
+            // Player and collectibles
+            for (let i = game.collectibles.length - 1; i >= 0; i--) {
+                const c = game.collectibles[i];
+                if (getDistance(game.player.x, game.player.y, c.x, c.y) < game.player.radius + c.radius) {
+                    game.collectibles.splice(i, 1);
+                    applyBuff(c.type);
+                }
+            }
+
+            // Player and traps
+            for (const trap of game.traps) {
+                if (getDistance(game.player.x, game.player.y, trap.x, trap.y) < game.player.radius + trap.radius) {
+                    gameOver();
+                    return;
+                }
+            }
+
+            // Player and enemies
+            for (const enemy of game.enemies) {
+                if (getDistance(game.player.x, game.player.y, enemy.x, enemy.y) < game.player.radius + enemy.radius) {
+                    gameOver();
+                    return;
+                }
+            }
+        }
+
+        /**
+         * Applies a buff to the player, extending its duration if it already exists.
+         * @param {string} type - The type of buff to apply ('radius' or 'brightness').
+         */
+        function applyBuff(type) {
+            const duration = 10000; // 10 seconds
+            const existingBuff = game.buffs.find(b => b.type === type);
+            if (existingBuff) {
+                existingBuff.endTime = Date.now() + duration;
+            } else {
+                game.buffs.push({ type, endTime: Date.now() + duration });
+            }
+            updateBuffs();
+        }
+
+        /**
+         * Updates active buffs, removing expired ones and applying their effects.
+         */
+        function updateBuffs() {
+            const now = Date.now();
+            game.buffs = game.buffs.filter(b => b.endTime > now);
+
+            // Reset flashlight stats before applying buffs
+            game.flashlight.radius = 150;
+            game.flashlight.brightness = 1;
+
+            game.buffs.forEach(b => {
+                if (b.type === 'radius') {
+                    game.flashlight.radius = 250;
+                }
+                if (b.type === 'brightness') {
+                    game.flashlight.brightness = 1.5;
+                }
+            });
+
+            buffsEl.innerHTML = game.buffs.map(b => {
+                const timeLeft = ((b.endTime - now) / 1000).toFixed(1);
+                return `<div>${b.type.charAt(0).toUpperCase() + b.type.slice(1)} Boost: ${timeLeft}s</div>`;
+            }).join('');
+        }
+
+        /**
+         * Ends the game and displays the game over screen.
+         */
+        function gameOver() {
+            game.isGameOver = true;
+            gameOverEl.classList.remove('hidden');
+            gameOverEl.classList.add('flex');
+        }
+
+        /**
+         * Resets the game to its initial state.
+         */
+        function resetGame() {
+            game.isGameOver = false;
+            game.player.x = canvas.width / 2;
+            game.player.y = canvas.height / 2;
+            game.collectibles = [];
+            game.walls = [];
+            game.traps = [];
+            game.enemies = [];
+            game.buffs = [];
+            createCollectibles(10);
+            createWalls(8);
+            createTraps(5);
+            createEnemies(3);
+            gameOverEl.classList.add('hidden');
+            gameOverEl.classList.remove('flex');
+            gameLoop();
+        }
+
+        // --- Main Game Loop and Initialization ---
+
+        restartBtn.addEventListener('click', resetGame);
+
+        /**
+         * The main game loop, which updates and renders the game state each frame.
+         */
+        function gameLoop() {
+            if (game.isGameOver) return;
+
+            updatePlayerPosition();
+            updateFlashlight();
+            updateEnemies();
+            checkCollisions();
+            updateBuffs();
+
+            ctx.clearRect(0, 0, game.width, game.height);
+            drawPlayer();
+            drawCollectibles();
+            drawWalls();
+            drawTraps();
+            drawEnemies();
+            drawDarkness();
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Initialize game objects
+        createCollectibles(10);
+        createWalls(8);
+        createTraps(5);
+        createEnemies(3);
+
+        window.addEventListener('keydown', (e) => game.keys[e.key] = true);
+        window.addEventListener('keyup', (e) => game.keys[e.key] = false);
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            game.mouse.x = e.clientX - rect.left;
+            game.mouse.y = e.clientY - rect.top;
+        });
+
+        // Start the game loop
+        gameLoop();
+    </script>
+</body>
+</html>

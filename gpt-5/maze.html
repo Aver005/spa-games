@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Maze Bomb Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0f172a;
+        }
+
+        canvas {
+            display: block;
+            margin: auto;
+            background: #1e293b;
+            border: 2px solid #fff;
+        }
+    </style>
+</head>
+
+<body class="text-white flex flex-col items-center justify-center min-h-screen p-4 space-y-4">
+    <!-- UI Controls -->
+    <div class="flex items-center space-x-4 text-lg">
+        <div>Level: <span id="level">1</span></div>
+        <div>Bombs Left: <span id="bombsLeft">0</span></div>
+        <button id="startBtn" class="bg-green-600 hover:bg-green-700 px-3 py-1 rounded">Start</button>
+        <button id="pauseBtn" class="bg-yellow-500 hover:bg-yellow-600 px-3 py-1 rounded">Pause</button>
+        <div id="message" class="ml-4 text-xl font-bold"></div>
+    </div>
+
+    <!-- Game Canvas -->
+    <canvas id="gameCanvas" width="900" height="900"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // UI elements
+        const levelDisplay = document.getElementById("level");
+        const bombsLeftDisplay = document.getElementById("bombsLeft");
+        const startBtn = document.getElementById("startBtn");
+        const pauseBtn = document.getElementById("pauseBtn");
+        const message = document.getElementById("message");
+
+        // Game settings
+        const cellSize = 30;
+        let cols = 30;
+        let rows = 30;
+        let grid = [];
+        let playerPath = [];
+        let currentPathIndex = 0;
+        let playerSpeed = 1; // pixels per frame
+        let playerPos = { x: 0, y: 0 };
+        let bombIndex = 0;
+        let bombs = [];
+        let level = 1;
+        let isPaused = false;
+        let isRunning = false;
+
+        // Direction vectors for maze gen
+        const directions = [
+            { x: 0, y: -1 },
+            { x: 1, y: 0 },
+            { x: 0, y: 1 },
+            { x: -1, y: 0 },
+        ];
+
+        // Maze cell class
+        class Cell
+        {
+            constructor(x, y)
+            {
+                this.x = x;
+                this.y = y;
+                this.visited = false;
+                this.walls = [true, true, true, true]; // top, right, bottom, left
+            }
+            draw()
+            {
+                const x = this.x * cellSize;
+                const y = this.y * cellSize;
+                ctx.strokeStyle = "#fff";
+                ctx.lineWidth = 2;
+                if (this.walls[0]) drawLine(x, y, x + cellSize, y); // top
+                if (this.walls[1]) drawLine(x + cellSize, y, x + cellSize, y + cellSize); // right
+                if (this.walls[2]) drawLine(x + cellSize, y + cellSize, x, y + cellSize); // bottom
+                if (this.walls[3]) drawLine(x, y + cellSize, x, y); // left
+            }
+        }
+
+        // Draw a line
+        function drawLine(x1, y1, x2, y2)
+        {
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+        }
+
+        // Maze generation with DFS
+        function generateMaze()
+        {
+            cols = rows = 10 + level * 2;
+            grid = Array.from({ length: cols }, (_, y) =>
+                Array.from({ length: rows }, (_, x) => new Cell(x, y))
+            );
+            let stack = [];
+            let current = grid[0][0];
+            current.visited = true;
+
+            while (true)
+            {
+                const neighbors = getUnvisitedNeighbors(current);
+                if (neighbors.length > 0)
+                {
+                    let next = neighbors[Math.floor(Math.random() * neighbors.length)];
+                    stack.push(current);
+                    removeWalls(current, next);
+                    current = next;
+                    current.visited = true;
+                } else if (stack.length > 0)
+                {
+                    current = stack.pop();
+                } else
+                {
+                    break;
+                }
+            }
+        }
+
+        // Get unvisited neighbors
+        function getUnvisitedNeighbors(cell)
+        {
+            let neighbors = [];
+            for (let i = 0; i < directions.length; i++)
+            {
+                const nx = cell.x + directions[i].x;
+                const ny = cell.y + directions[i].y;
+                if (
+                    nx >= 0 &&
+                    ny >= 0 &&
+                    nx < cols &&
+                    ny < rows &&
+                    !grid[ny][nx].visited
+                )
+                {
+                    neighbors.push(grid[ny][nx]);
+                }
+            }
+            return neighbors;
+        }
+
+        // Remove walls between two adjacent cells
+        function removeWalls(a, b)
+        {
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            if (dx === 1)
+            {
+                a.walls[1] = false;
+                b.walls[3] = false;
+            } else if (dx === -1)
+            {
+                a.walls[3] = false;
+                b.walls[1] = false;
+            } else if (dy === 1)
+            {
+                a.walls[2] = false;
+                b.walls[0] = false;
+            } else if (dy === -1)
+            {
+                a.walls[0] = false;
+                b.walls[2] = false;
+            }
+        }
+
+        // BFS to find shortest path
+        function findPath()
+        {
+            const start = grid[0][0];
+            const end = grid[rows - 1][cols - 1];
+            let queue = [[start]];
+            let visited = new Set();
+            while (queue.length)
+            {
+                let path = queue.shift();
+                let current = path[path.length - 1];
+                if (current === end) return path;
+                const i = current.y;
+                const j = current.x;
+                visited.add(`${j},${i}`);
+                directions.forEach((dir, idx) =>
+                {
+                    const ni = i + dir.y;
+                    const nj = j + dir.x;
+                    if (
+                        ni >= 0 &&
+                        nj >= 0 &&
+                        ni < rows &&
+                        nj < cols &&
+                        !visited.has(`${nj},${ni}`) &&
+                        !current.walls[idx]
+                    )
+                    {
+                        queue.push([...path, grid[ni][nj]]);
+                    }
+                });
+            }
+            return [];
+        }
+
+        // Draw everything
+        function drawGame()
+        {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            grid.flat().forEach(cell => cell.draw());
+            drawPath();
+            drawPlayer();
+            drawBomb();
+        }
+
+        // Draw the path
+        function drawPath()
+        {
+            ctx.beginPath();
+            ctx.strokeStyle = "#0ff";
+            ctx.lineWidth = 2;
+            playerPath.forEach((cell, i) =>
+            {
+                const x = cell.x * cellSize + cellSize / 2;
+                const y = cell.y * cellSize + cellSize / 2;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+        }
+
+        // Draw player
+        function drawPlayer()
+        {
+            ctx.beginPath();
+            ctx.fillStyle = "#0f0";
+            ctx.arc(playerPos.x, playerPos.y, cellSize / 4, 0, 2 * Math.PI);
+            ctx.fill();
+        }
+
+        // Draw bomb
+        function drawBomb()
+        {
+            if (!bombs[bombIndex]) return;
+            const bomb = bombs[bombIndex];
+            const x = bomb.x * cellSize + cellSize / 2;
+            const y = bomb.y * cellSize + cellSize / 2;
+            ctx.beginPath();
+            ctx.fillStyle = "#f00";
+            ctx.arc(x, y, cellSize / 4, 0, 2 * Math.PI);
+            ctx.fill();
+        }
+
+        // Bomb click handler
+        canvas.addEventListener("click", e =>
+        {
+            if (!bombs[bombIndex]) return;
+            const rect = canvas.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+            const bomb = bombs[bombIndex];
+            const x = bomb.x * cellSize + cellSize / 2;
+            const y = bomb.y * cellSize + cellSize / 2;
+            const dx = mx - x;
+            const dy = my - y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < cellSize / 2)
+            {
+                // Only allow if player hasn't passed it
+                const bombPixelIndex = playerPath.findIndex(
+                    c => c.x === bomb.x && c.y === bomb.y
+                );
+                if (bombPixelIndex > currentPathIndex)
+                {
+                    bombIndex++;
+                    bombsLeftDisplay.textContent = bombs.length - bombIndex;
+                } else
+                {
+                    fail("Too late!");
+                }
+            }
+        });
+
+        // Initialize level
+        function initLevel()
+        {
+            generateMaze();
+            playerPath = findPath();
+            currentPathIndex = 0;
+            playerPos = cellToPixel(playerPath[0]);
+            // Place bombs on upcoming path
+            bombs = [];
+            for (let i = 5; i < playerPath.length - 5; i += 5)
+            {
+                bombs.push(playerPath[i]);
+            }
+            bombIndex = 0;
+            bombsLeftDisplay.textContent = bombs.length;
+            levelDisplay.textContent = level;
+            message.textContent = "";
+        }
+
+        // Convert cell to pixel position
+        function cellToPixel(cell)
+        {
+            return {
+                x: cell.x * cellSize + cellSize / 2,
+                y: cell.y * cellSize + cellSize / 2,
+            };
+        }
+
+        // Game loop
+        function update()
+        {
+            if (!isRunning || isPaused) return;
+            requestAnimationFrame(update);
+            if (currentPathIndex < playerPath.length - 1)
+            {
+                let curr = cellToPixel(playerPath[currentPathIndex]);
+                let next = cellToPixel(playerPath[currentPathIndex + 1]);
+                let dx = next.x - playerPos.x;
+                let dy = next.y - playerPos.y;
+                let dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < playerSpeed)
+                {
+                    playerPos = next;
+                    currentPathIndex++;
+                } else
+                {
+                    playerPos.x += (dx / dist) * playerSpeed;
+                    playerPos.y += (dy / dist) * playerSpeed;
+                }
+                drawGame();
+            } else
+            {
+                // Reached end
+                if (bombIndex === bombs.length)
+                {
+                    message.textContent = "✅ Level Complete!";
+                    level++;
+                } else
+                {
+                    fail("Missed bomb!");
+                }
+                isRunning = false;
+            }
+        }
+
+        // Failure handler
+        function fail(msg)
+        {
+            message.textContent = "❌ " + msg;
+            isRunning = false;
+        }
+
+        // Controls
+        startBtn.onclick = () =>
+        {
+            initLevel();
+            isRunning = true;
+            isPaused = false;
+            update();
+        };
+
+        pauseBtn.onclick = () =>
+        {
+            isPaused = !isPaused;
+            if (!isPaused) update();
+        };
+
+        // Pause with keyboard or touch
+        window.addEventListener("keydown", e =>
+        {
+            if (e.key === " " || e.key.toLowerCase() === "p")
+            {
+                pauseBtn.click();
+            }
+        });
+
+        canvas.addEventListener("touchstart", () =>
+        {
+            pauseBtn.click();
+        });
+
+        // Initial draw
+        initLevel();
+        drawGame();
+    </script>
+</body>
+
+</html>

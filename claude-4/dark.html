@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dark World Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-black text-white overflow-hidden">
+    <!-- 
+    Rendering: Canvas API for smooth lighting effects and performance
+    Mechanics: Flashlight follows cursor with distance-based intensity, WASD movement, collectibles boost flashlight
+    Design: Traps cause instant death, zombies slowly chase player, walls block movement and sight
+    -->
+    
+    <div class="flex flex-col items-center justify-center min-h-screen">
+        <!-- UI Overlay -->
+        <div id="ui" class="absolute top-4 left-4 z-10 text-white">
+            <div id="buffs" class="space-y-2"></div>
+        </div>
+        
+        <!-- Game Canvas -->
+        <canvas id="gameCanvas" width="1200" height="800" class="border border-gray-600 cursor-none"></canvas>
+        
+        <!-- Game Over Overlay -->
+        <div id="gameOver" class="absolute inset-0 bg-black bg-opacity-80 flex items-center justify-center hidden z-20">
+            <div class="text-center">
+                <h1 class="text-6xl font-bold text-red-500 mb-4">GAME OVER</h1>
+                <p class="text-xl mb-4">You were caught by a zombie!</p>
+                <button id="restartBtn" class="bg-blue-600 hover:bg-blue-700 px-6 py-3 rounded text-white font-bold">Restart Game</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Game state and configuration
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const gameOverDiv = document.getElementById('gameOver');
+        const buffsDiv = document.getElementById('buffs');
+        const restartBtn = document.getElementById('restartBtn');
+        
+        let gameRunning = true;
+        let mouseX = canvas.width / 2;
+        let mouseY = canvas.height / 2;
+        
+        // Player object with smooth movement
+        const player = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            size: 12,
+            speed: 2,
+            vx: 0,
+            vy: 0
+        };
+        
+        // Flashlight configuration with distance-based intensity
+        const flashlight = {
+            baseRadius: 90,
+            currentRadius: 90,
+            maxDistance: 200, // Max effective distance from player
+            minIntensity: 0.3, // Minimum light intensity when far
+            maxIntensity: 1.0  // Maximum light intensity when close
+        };
+        
+        // Input handling for WASD movement
+        const keys = {};
+        
+        // Game objects arrays
+        let collectibles = [];
+        let walls = [];
+        let traps = [];
+        let zombies = [];
+        let activeBuffs = [];
+        
+        // Initialize game objects scattered across the map
+        function initializeWorld() {
+            collectibles = [];
+            walls = [];
+            traps = [];
+            zombies = [];
+            activeBuffs = [];
+            
+            // Generate collectibles (flashlight boosters)
+            for (let i = 0; i < 15; i++) {
+                collectibles.push({
+                    x: Math.random() * (canvas.width - 40) + 20,
+                    y: Math.random() * (canvas.height - 40) + 20,
+                    size: 12,
+                    type: Math.random() > 0.5 ? 'radius' : 'brightness',
+                    collected: false
+                });
+            }
+            
+            // Generate walls (impassable obstacles)
+            for (let i = 0; i < 20; i++) {
+                walls.push({
+                    x: Math.random() * (canvas.width - 60) + 30,
+                    y: Math.random() * (canvas.height - 60) + 30,
+                    width: 40 + Math.random() * 40,
+                    height: 40 + Math.random() * 40
+                });
+            }
+            
+            // Generate traps (instant death on contact)
+            for (let i = 0; i < 8; i++) {
+                traps.push({
+                    x: Math.random() * (canvas.width - 30) + 15,
+                    y: Math.random() * (canvas.height - 30) + 15,
+                    size: 20
+                });
+            }
+            
+            // Generate zombies (slow-moving enemies)
+            for (let i = 0; i < 5; i++) {
+                let zombie;
+                do {
+                    zombie = {
+                        x: Math.random() * canvas.width,
+                        y: Math.random() * canvas.height,
+                        size: 14,
+                        speed: 0.4
+                    };
+                } while (getDistance(zombie.x, zombie.y, player.x, player.y) < 150);
+                zombies.push(zombie);
+            }
+        }
+        
+        // Utility function for distance calculation
+        function getDistance(x1, y1, x2, y2) {
+            return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+        }
+        
+        // Collision detection for rectangles and circles
+        function checkCollision(obj1, obj2, isRect1 = false, isRect2 = false) {
+            if (isRect1 && isRect2) {
+                return obj1.x < obj2.x + obj2.width &&
+                       obj1.x + obj1.width > obj2.x &&
+                       obj1.y < obj2.y + obj2.height &&
+                       obj1.y + obj1.height > obj2.y;
+            } else if (isRect1) {
+                return obj2.x + obj2.size > obj1.x &&
+                       obj2.x - obj2.size < obj1.x + obj1.width &&
+                       obj2.y + obj2.size > obj1.y &&
+                       obj2.y - obj2.size < obj1.y + obj1.height;
+            } else {
+                return getDistance(obj1.x, obj1.y, obj2.x, obj2.y) < obj1.size + obj2.size;
+            }
+        }
+        
+        // Player movement with wall collision
+        function updatePlayer() {
+            if (!gameRunning) return;
+            
+            // Apply movement based on key input
+            player.vx = 0;
+            player.vy = 0;
+            
+            if (keys['w'] || keys['W']) player.vy = -player.speed;
+            if (keys['s'] || keys['S']) player.vy = player.speed;
+            if (keys['a'] || keys['A']) player.vx = -player.speed;
+            if (keys['d'] || keys['D']) player.vx = player.speed;
+            
+            // Normalize diagonal movement
+            if (player.vx !== 0 && player.vy !== 0) {
+                player.vx *= 0.707;
+                player.vy *= 0.707;
+            }
+            
+            // Check wall collisions before moving
+            const newX = player.x + player.vx;
+            const newY = player.y + player.vy;
+            
+            let canMoveX = true;
+            let canMoveY = true;
+            
+            for (const wall of walls) {
+                if (checkCollision({x: newX, y: player.y, size: player.size}, wall, false, true)) {
+                    canMoveX = false;
+                }
+                if (checkCollision({x: player.x, y: newY, size: player.size}, wall, false, true)) {
+                    canMoveY = false;
+                }
+            }
+            
+            // Apply movement if no collision
+            if (canMoveX) player.x = Math.max(player.size, Math.min(canvas.width - player.size, newX));
+            if (canMoveY) player.y = Math.max(player.size, Math.min(canvas.height - player.size, newY));
+        }
+        
+        // Update flashlight intensity based on distance from player to cursor
+        function updateFlashlight() {
+            const distance = getDistance(player.x, player.y, mouseX, mouseY);
+            const normalizedDistance = Math.min(distance / flashlight.maxDistance, 1);
+            
+            // Reduce intensity and radius as cursor moves away from player
+            const intensityMultiplier = flashlight.maxIntensity - (normalizedDistance * (flashlight.maxIntensity - flashlight.minIntensity));
+            flashlight.currentRadius = flashlight.baseRadius * intensityMultiplier;
+        }
+        
+        // Handle collectible pickup and buff application
+        function updateCollectibles() {
+            for (const collectible of collectibles) {
+                if (!collectible.collected && checkCollision(player, collectible)) {
+                    collectible.collected = true;
+                    
+                    // Apply temporary buff based on collectible type
+                    const buffDuration = 5000; // 5 seconds
+                    const buff = {
+                        type: collectible.type,
+                        endTime: Date.now() + buffDuration,
+                        value: collectible.type === 'radius' ? 40 : 0.5
+                    };
+                    
+                    activeBuffs.push(buff);
+                    
+                    if (collectible.type === 'radius') {
+                        flashlight.baseRadius += buff.value;
+                    }
+                }
+            }
+            
+            // Remove expired buffs
+            const currentTime = Date.now();
+            activeBuffs = activeBuffs.filter(buff => {
+                if (currentTime > buff.endTime) {
+                    if (buff.type === 'radius') {
+                        flashlight.baseRadius -= buff.value;
+                    }
+                    return false;
+                }
+                return true;
+            });
+        }
+        
+        // Zombie AI: slowly move toward player position
+        function updateZombies() {
+            for (const zombie of zombies) {
+                const dx = player.x - zombie.x;
+                const dy = player.y - zombie.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                
+                if (distance > 0) {
+                    zombie.x += (dx / distance) * zombie.speed;
+                    zombie.y += (dy / distance) * zombie.speed;
+                }
+                
+                // Check collision with player (game over)
+                if (checkCollision(player, zombie)) {
+                    gameRunning = false;
+                    gameOverDiv.classList.remove('hidden');
+                }
+            }
+        }
+        
+        // Check trap collisions (instant death)
+        function updateTraps() {
+            for (const trap of traps) {
+                if (checkCollision(player, trap)) {
+                    gameRunning = false;
+                    gameOverDiv.classList.remove('hidden');
+                }
+            }
+        }
+        
+        // Render everything with flashlight effect
+        function render() {
+            // Clear canvas with dark background
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Create flashlight mask using radial gradient
+            const gradient = ctx.createRadialGradient(
+                mouseX, mouseY, 0,
+                mouseX, mouseY, flashlight.currentRadius
+            );
+            
+            // Apply brightness buff to gradient
+            let brightnessMultiplier = 1;
+            for (const buff of activeBuffs) {
+                if (buff.type === 'brightness') {
+                    brightnessMultiplier += buff.value;
+                }
+            }
+            
+            gradient.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, brightnessMultiplier)})`);
+            gradient.addColorStop(0.7, `rgba(255, 255, 255, ${Math.min(0.5, brightnessMultiplier * 0.5)})`);
+            gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            
+            // Save context for clipping
+            ctx.save();
+            
+            // Create circular clipping path for flashlight
+            ctx.beginPath();
+            ctx.arc(mouseX, mouseY, flashlight.currentRadius, 0, Math.PI * 2);
+            ctx.clip();
+            
+            // Render walls (brown rectangles)
+            ctx.fillStyle = '#8B4513';
+            for (const wall of walls) {
+                ctx.fillRect(wall.x, wall.y, wall.width, wall.height);
+            }
+            
+            // Render collectibles (glowing orbs)
+            for (const collectible of collectibles) {
+                if (!collectible.collected) {
+                    ctx.fillStyle = collectible.type === 'radius' ? '#00FF00' : '#FFFF00';
+                    ctx.beginPath();
+                    ctx.arc(collectible.x, collectible.y, collectible.size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            
+            // Render traps (red spikes)
+            ctx.fillStyle = '#FF0000';
+            for (const trap of traps) {
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, trap.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            
+            // Render zombies (gray circles)
+            ctx.fillStyle = '#666666';
+            for (const zombie of zombies) {
+                ctx.beginPath();
+                ctx.arc(zombie.x, zombie.y, zombie.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            
+            // Render player (blue circle, always visible in center)
+            ctx.fillStyle = '#0066FF';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, player.size, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Restore context
+            ctx.restore();
+            
+            // Apply flashlight gradient overlay
+            ctx.globalCompositeOperation = 'multiply';
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.globalCompositeOperation = 'source-over';
+        }
+        
+        // Update buff UI display
+        function updateUI() {
+            buffsDiv.innerHTML = '';
+            
+            for (const buff of activeBuffs) {
+                const timeLeft = Math.ceil((buff.endTime - Date.now()) / 1000);
+                const buffElement = document.createElement('div');
+                buffElement.className = 'bg-blue-600 px-3 py-1 rounded text-sm';
+                buffElement.textContent = `${buff.type === 'radius' ? 'Radius' : 'Brightness'} Boost: ${timeLeft}s`;
+                buffsDiv.appendChild(buffElement);
+            }
+        }
+        
+        // Main game loop using requestAnimationFrame for smooth performance
+        function gameLoop() {
+            if (gameRunning) {
+                updatePlayer();
+                updateFlashlight();
+                updateCollectibles();
+                updateZombies();
+                updateTraps();
+            }
+            
+            render();
+            updateUI();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // Event listeners for input handling
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+        
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+        });
+        
+        restartBtn.addEventListener('click', () => {
+            gameRunning = true;
+            gameOverDiv.classList.add('hidden');
+            player.x = canvas.width / 2;
+            player.y = canvas.height / 2;
+            flashlight.baseRadius = 80;
+            initializeWorld();
+        });
+        
+        // Initialize and start the game
+        initializeWorld();
+        gameLoop();
+    </script>
+</body>
+</html>

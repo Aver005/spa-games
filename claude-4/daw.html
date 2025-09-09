@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Простой DAW/Секвенсор</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .step-button {
+            transition: all 0.1s ease;
+        }
+        .step-button.active {
+            background-color: #3b82f6;
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.5);
+        }
+        .step-button.playing {
+            background-color: #ef4444;
+            box-shadow: 0 0 15px rgba(239, 68, 68, 0.7);
+        }
+        .channel-row {
+            border-bottom: 1px solid #374151;
+        }
+        .playhead {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background-color: #ef4444;
+            z-index: 10;
+            transition: left 0.05s linear;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+    <div class="container mx-auto p-4">
+        <!-- Заголовок -->
+        <h1 class="text-3xl font-bold text-center mb-6">Простой DAW/Секвенсор</h1>
+        
+        <!-- Панель управления -->
+        <div class="bg-gray-800 rounded-lg p-4 mb-6">
+            <div class="flex flex-wrap items-center gap-4">
+                <!-- Кнопки воспроизведения -->
+                <div class="flex gap-2">
+                    <button id="playBtn" class="bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-semibold">Play</button>
+                    <button id="stopBtn" class="bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-semibold">Stop</button>
+                    <button id="loopBtn" class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-semibold">Loop: ON</button>
+                </div>
+                
+                <!-- BPM контроль -->
+                <div class="flex items-center gap-2">
+                    <label for="bpmSlider" class="font-semibold">BPM:</label>
+                    <input type="range" id="bpmSlider" min="60" max="200" value="120" class="w-24">
+                    <span id="bpmValue" class="font-mono">120</span>
+                </div>
+                
+                <!-- Деление ритма -->
+                <div class="flex items-center gap-2">
+                    <label for="subdivisionSelect" class="font-semibold">Деление:</label>
+                    <select id="subdivisionSelect" class="bg-gray-700 px-2 py-1 rounded">
+                        <option value="16">1/16</option>
+                        <option value="8">1/8</option>
+                        <option value="4">1/4</option>
+                    </select>
+                </div>
+                
+                <!-- Экспорт/Импорт -->
+                <div class="flex gap-2">
+                    <button id="exportBtn" class="bg-purple-600 hover:bg-purple-700 px-3 py-2 rounded text-sm">Экспорт</button>
+                    <input type="file" id="importFile" accept=".json" class="hidden">
+                    <button id="importBtn" class="bg-orange-600 hover:bg-orange-700 px-3 py-2 rounded text-sm">Импорт</button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Секвенсор -->
+        <div class="bg-gray-800 rounded-lg p-4 relative">
+            <!-- Индикатор playhead -->
+            <div id="playhead" class="playhead" style="left: 0px; display: none;"></div>
+            
+            <!-- Заголовки шагов -->
+            <div class="flex mb-2">
+                <div class="w-32 flex-shrink-0"></div>
+                <div class="flex-1 grid grid-cols-16 gap-1">
+                    <div class="col-span-16 grid grid-cols-16 gap-1" id="stepHeaders">
+                        <!-- Заголовки шагов будут добавлены через JS -->
+                    </div>
+                </div>
+                <div class="w-48 flex-shrink-0"></div>
+            </div>
+            
+            <!-- Каналы инструментов -->
+            <div id="sequencerGrid">
+                <!-- Каналы будут добавлены через JS -->
+            </div>
+        </div>
+        
+        <!-- Сохранение в localStorage -->
+        <div class="bg-gray-800 rounded-lg p-4 mt-6">
+            <h3 class="text-lg font-semibold mb-3">Сохранённые паттерны</h3>
+            <div class="flex gap-2 mb-3">
+                <input type="text" id="patternName" placeholder="Название паттерна" class="bg-gray-700 px-3 py-2 rounded flex-1">
+                <button id="savePatternBtn" class="bg-green-600 hover:bg-green-700 px-4 py-2 rounded">Сохранить</button>
+            </div>
+            <div id="savedPatterns" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                <!-- Сохранённые паттерны будут добавлены через JS -->
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // Конфигурация инструментов
+        const INSTRUMENTS = [
+            { name: 'Kick', type: 'synth', frequency: 60, color: 'bg-red-500' },
+            { name: 'Snare', type: 'noise', frequency: 200, color: 'bg-blue-500' },
+            { name: 'Hi-Hat', type: 'noise', frequency: 8000, color: 'bg-yellow-500' },
+            { name: 'Bass', type: 'synth', frequency: 80, color: 'bg-green-500' },
+            { name: 'Synth', type: 'synth', frequency: 440, color: 'bg-purple-500' },
+            { name: 'Pad', type: 'synth', frequency: 220, color: 'bg-pink-500' }
+        ];
+        
+        // Глобальные переменные
+        let audioContext;
+        let isPlaying = false;
+        let isLooping = true;
+        let currentStep = 0;
+        let bpm = 120;
+        let subdivision = 16;
+        let stepInterval;
+        let pattern = {};
+        let channelSettings = {};
+        
+        // Инициализация
+        document.addEventListener('DOMContentLoaded', () => {
+            initAudioContext();
+            initPattern();
+            initChannelSettings();
+            renderSequencer();
+            bindEvents();
+            loadSavedPatterns();
+        });
+        
+        // Инициализация Web Audio API
+        function initAudioContext() {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        
+        // Инициализация паттерна
+        function initPattern() {
+            INSTRUMENTS.forEach((instrument, index) => {
+                pattern[index] = new Array(subdivision).fill(false);
+            });
+        }
+        
+        // Инициализация настроек каналов
+        function initChannelSettings() {
+            INSTRUMENTS.forEach((instrument, index) => {
+                channelSettings[index] = {
+                    volume: 0.7,
+                    pan: 0,
+                    octave: 0
+                };
+            });
+        }
+        
+        // Отрисовка секвенсора
+        function renderSequencer() {
+            renderStepHeaders();
+            renderChannels();
+        }
+        
+        // Отрисовка заголовков шагов
+        function renderStepHeaders() {
+            const stepHeaders = document.getElementById('stepHeaders');
+            stepHeaders.innerHTML = '';
+            
+            for (let i = 0; i < subdivision; i++) {
+                const header = document.createElement('div');
+                header.className = 'text-center text-sm font-mono py-1';
+                header.textContent = (i + 1).toString().padStart(2, '0');
+                stepHeaders.appendChild(header);
+            }
+        }
+        
+        // Отрисовка каналов
+        function renderChannels() {
+            const grid = document.getElementById('sequencerGrid');
+            grid.innerHTML = '';
+            
+            INSTRUMENTS.forEach((instrument, channelIndex) => {
+                const channelRow = document.createElement('div');
+                channelRow.className = 'channel-row flex items-center py-2';
+                
+                // Название инструмента
+                const nameDiv = document.createElement('div');
+                nameDiv.className = `w-32 flex-shrink-0 font-semibold px-3 py-2 rounded-l ${instrument.color} text-center`;
+                nameDiv.textContent = instrument.name;
+                channelRow.appendChild(nameDiv);
+                
+                // Шаги
+                const stepsDiv = document.createElement('div');
+                stepsDiv.className = 'flex-1 grid gap-1';
+                stepsDiv.style.gridTemplateColumns = `repeat(${subdivision}, minmax(0, 1fr))`;
+                
+                for (let stepIndex = 0; stepIndex < subdivision; stepIndex++) {
+                    const stepButton = document.createElement('button');
+                    stepButton.className = `step-button h-8 rounded border-2 border-gray-600 hover:border-gray-400 ${pattern[channelIndex][stepIndex] ? 'active' : 'bg-gray-700'}`;
+                    stepButton.dataset.channel = channelIndex;
+                    stepButton.dataset.step = stepIndex;
+                    
+                    stepButton.addEventListener('click', () => {
+                        toggleStep(channelIndex, stepIndex);
+                    });
+                    
+                    stepsDiv.appendChild(stepButton);
+                }
+                
+                channelRow.appendChild(stepsDiv);
+                
+                // Контролы канала
+                const controlsDiv = document.createElement('div');
+                controlsDiv.className = 'w-48 flex-shrink-0 flex items-center gap-2 px-3';
+                
+                // Громкость
+                const volumeLabel = document.createElement('label');
+                volumeLabel.className = 'text-xs';
+                volumeLabel.textContent = 'Vol:';
+                const volumeSlider = document.createElement('input');
+                volumeSlider.type = 'range';
+                volumeSlider.min = '0';
+                volumeSlider.max = '1';
+                volumeSlider.step = '0.1';
+                volumeSlider.value = channelSettings[channelIndex].volume;
+                volumeSlider.className = 'w-16';
+                volumeSlider.addEventListener('input', (e) => {
+                    channelSettings[channelIndex].volume = parseFloat(e.target.value);
+                });
+                
+                // Панорама
+                const panLabel = document.createElement('label');
+                panLabel.className = 'text-xs';
+                panLabel.textContent = 'Pan:';
+                const panSlider = document.createElement('input');
+                panSlider.type = 'range';
+                panSlider.min = '-1';
+                panSlider.max = '1';
+                panSlider.step = '0.1';
+                panSlider.value = channelSettings[channelIndex].pan;
+                panSlider.className = 'w-16';
+                panSlider.addEventListener('input', (e) => {
+                    channelSettings[channelIndex].pan = parseFloat(e.target.value);
+                });
+                
+                // Октава (только для синтезированных звуков)
+                if (instrument.type === 'synth') {
+                    const octaveLabel = document.createElement('label');
+                    octaveLabel.className = 'text-xs';
+                    octaveLabel.textContent = 'Oct:';
+                    const octaveSlider = document.createElement('input');
+                    octaveSlider.type = 'range';
+                    octaveSlider.min = '-2';
+                    octaveSlider.max = '2';
+                    octaveSlider.step = '1';
+                    octaveSlider.value = channelSettings[channelIndex].octave;
+                    octaveSlider.className = 'w-16';
+                    octaveSlider.addEventListener('input', (e) => {
+                        channelSettings[channelIndex].octave = parseInt(e.target.value);
+                    });
+                    
+                    controlsDiv.appendChild(octaveLabel);
+                    controlsDiv.appendChild(octaveSlider);
+                }
+                
+                controlsDiv.appendChild(volumeLabel);
+                controlsDiv.appendChild(volumeSlider);
+                controlsDiv.appendChild(panLabel);
+                controlsDiv.appendChild(panSlider);
+                
+                channelRow.appendChild(controlsDiv);
+                grid.appendChild(channelRow);
+            });
+        }
+        
+        // Переключение шага
+        function toggleStep(channelIndex, stepIndex) {
+            pattern[channelIndex][stepIndex] = !pattern[channelIndex][stepIndex];
+            updateStepButton(channelIndex, stepIndex);
+        }
+        
+        // Обновление кнопки шага
+        function updateStepButton(channelIndex, stepIndex) {
+            const button = document.querySelector(`[data-channel="${channelIndex}"][data-step="${stepIndex}"]`);
+            if (button) {
+                if (pattern[channelIndex][stepIndex]) {
+                    button.classList.add('active');
+                    button.classList.remove('bg-gray-700');
+                } else {
+                    button.classList.remove('active');
+                    button.classList.add('bg-gray-700');
+                }
+            }
+        }
+        
+        // Привязка событий
+        function bindEvents() {
+            // Кнопки воспроизведения
+            document.getElementById('playBtn').addEventListener('click', play);
+            document.getElementById('stopBtn').addEventListener('click', stop);
+            document.getElementById('loopBtn').addEventListener('click', toggleLoop);
+            
+            // BPM
+            const bpmSlider = document.getElementById('bpmSlider');
+            bpmSlider.addEventListener('input', (e) => {
+                bpm = parseInt(e.target.value);
+                document.getElementById('bpmValue').textContent = bpm;
+                if (isPlaying) {
+                    stop();
+                    play();
+                }
+            });
+            
+            // Деление ритма
+            document.getElementById('subdivisionSelect').addEventListener('change', (e) => {
+                subdivision = parseInt(e.target.value);
+                stop();
+                initPattern();
+                renderSequencer();
+            });
+            
+            // Экспорт/Импорт
+            document.getElementById('exportBtn').addEventListener('click', exportPattern);
+            document.getElementById('importBtn').addEventListener('click', () => {
+                document.getElementById('importFile').click();
+            });
+            document.getElementById('importFile').addEventListener('change', importPattern);
+            
+            // Сохранение паттернов
+            document.getElementById('savePatternBtn').addEventListener('click', savePattern);
+        }
+        
+        // Воспроизведение
+        function play() {
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+            
+            isPlaying = true;
+            document.getElementById('playBtn').textContent = 'Playing...';
+            document.getElementById('playhead').style.display = 'block';
+            
+            const stepDuration = (60 / bpm / (subdivision / 4)) * 1000; // в миллисекундах
+            
+            stepInterval = setInterval(() => {
+                playStep(currentStep);
+                updatePlayhead();
+                currentStep = (currentStep + 1) % subdivision;
+                
+                if (currentStep === 0 && !isLooping) {
+                    stop();
+                }
+            }, stepDuration);
+        }
+        
+        // Остановка
+        function stop() {
+            isPlaying = false;
+            currentStep = 0;
+            clearInterval(stepInterval);
+            document.getElementById('playBtn').textContent = 'Play';
+            document.getElementById('playhead').style.display = 'none';
+            
+            // Убираем подсветку с кнопок
+            document.querySelectorAll('.step-button.playing').forEach(btn => {
+                btn.classList.remove('playing');
+            });
+        }
+        
+        // Переключение зацикливания
+        function toggleLoop() {
+            isLooping = !isLooping;
+            const btn = document.getElementById('loopBtn');
+            btn.textContent = `Loop: ${isLooping ? 'ON' : 'OFF'}`;
+            btn.className = isLooping ? 'bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-semibold' : 'bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-semibold';
+        }
+        
+        // Воспроизведение шага
+        function playStep(stepIndex) {
+            // Убираем предыдущую подсветку
+            document.querySelectorAll('.step-button.playing').forEach(btn => {
+                btn.classList.remove('playing');
+            });
+            
+            // Добавляем подсветку текущего шага
+            INSTRUMENTS.forEach((instrument, channelIndex) => {
+                const button = document.querySelector(`[data-channel="${channelIndex}"][data-step="${stepIndex}"]`);
+                if (button && pattern[channelIndex][stepIndex]) {
+                    button.classList.add('playing');
+                    playSound(channelIndex);
+                }
+            });
+        }
+        
+        // Обновление индикатора playhead
+        function updatePlayhead() {
+            const playhead = document.getElementById('playhead');
+            const stepWidth = 100 / subdivision;
+            const leftPosition = (currentStep * stepWidth) + (stepWidth / 2);
+            playhead.style.left = `calc(8rem + ${leftPosition}%)`;
+        }
+        
+        // Воспроизведение звука
+        function playSound(channelIndex) {
+            const instrument = INSTRUMENTS[channelIndex];
+            const settings = channelSettings[channelIndex];
+            
+            if (instrument.type === 'synth') {
+                playSynthSound(instrument.frequency, settings);
+            } else if (instrument.type === 'noise') {
+                playNoiseSound(instrument.frequency, settings);
+            }
+        }
+        
+        // Воспроизведение синтезированного звука
+        function playSynthSound(baseFrequency, settings) {
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            const panNode = audioContext.createStereoPanner();
+            
+            // Применяем октаву
+            const frequency = baseFrequency * Math.pow(2, settings.octave);
+            
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
+            
+            gainNode.gain.setValueAtTime(settings.volume * 0.3, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+            
+            panNode.pan.setValueAtTime(settings.pan, audioContext.currentTime);
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(panNode);
+            panNode.connect(audioContext.destination);
+            
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + 0.3);
+        }
+        
+        // Воспроизведение шума
+        function playNoiseSound(filterFrequency, settings) {
+            const bufferSize = audioContext.sampleRate * 0.1;
+            const buffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate);
+            const data = buffer.getChannelData(0);
+            
+            // Генерируем белый шум
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
+            
+            const source = audioContext.createBufferSource();
+            const gainNode = audioContext.createGain();
+            const filterNode = audioContext.createBiquadFilter();
+            const panNode = audioContext.createStereoPanner();
+            
+            source.buffer = buffer;
+            
+            filterNode.type = 'highpass';
+            filterNode.frequency.setValueAtTime(filterFrequency, audioContext.currentTime);
+            
+            gainNode.gain.setValueAtTime(settings.volume * 0.2, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.1);
+            
+            panNode.pan.setValueAtTime(settings.pan, audioContext.currentTime);
+            
+            source.connect(filterNode);
+            filterNode.connect(gainNode);
+            gainNode.connect(panNode);
+            panNode.connect(audioContext.destination);
+            
+            source.start(audioContext.currentTime);
+            source.stop(audioContext.currentTime + 0.1);
+        }
+        
+        // Экспорт паттерна
+        function exportPattern() {
+            const data = {
+                pattern,
+                channelSettings,
+                bpm,
+                subdivision,
+                timestamp: new Date().toISOString()
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pattern_${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+        
+        // Импорт паттерна
+        function importPattern(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    
+                    if (data.pattern && data.channelSettings) {
+                        stop();
+                        pattern = data.pattern;
+                        channelSettings = data.channelSettings;
+                        bpm = data.bpm || 120;
+                        subdivision = data.subdivision || 16;
+                        
+                        // Обновляем UI
+                        document.getElementById('bpmSlider').value = bpm;
+                        document.getElementById('bpmValue').textContent = bpm;
+                        document.getElementById('subdivisionSelect').value = subdivision;
+                        
+                        renderSequencer();
+                        alert('Паттерн успешно загружен!');
+                    } else {
+                        alert('Неверный формат файла!');
+                    }
+                } catch (error) {
+                    alert('Ошибка при загрузке файла!');
+                }
+            };
+            reader.readAsText(file);
+        }
+        
+        // Сохранение паттерна в localStorage
+        function savePattern() {
+            const name = document.getElementById('patternName').value.trim();
+            if (!name) {
+                alert('Введите название паттерна!');
+                return;
+            }
+            
+            const data = {
+                pattern,
+                channelSettings,
+                bpm,
+                subdivision,
+                timestamp: new Date().toISOString()
+            };
+            
+            const savedPatterns = JSON.parse(localStorage.getItem('dawPatterns') || '{}');
+            savedPatterns[name] = data;
+            localStorage.setItem('dawPatterns', JSON.stringify(savedPatterns));
+            
+            document.getElementById('patternName').value = '';
+            loadSavedPatterns();
+            alert('Паттерн сохранён!');
+        }
+        
+        // Загрузка сохранённых паттернов
+        function loadSavedPatterns() {
+            const savedPatterns = JSON.parse(localStorage.getItem('dawPatterns') || '{}');
+            const container = document.getElementById('savedPatterns');
+            container.innerHTML = '';
+            
+            Object.entries(savedPatterns).forEach(([name, data]) => {
+                const patternDiv = document.createElement('div');
+                patternDiv.className = 'bg-gray-700 p-3 rounded flex justify-between items-center';
+                
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = name;
+                nameSpan.className = 'font-semibold';
+                
+                const buttonsDiv = document.createElement('div');
+                buttonsDiv.className = 'flex gap-2';
+                
+                const loadBtn = document.createElement('button');
+                loadBtn.textContent = 'Загрузить';
+                loadBtn.className = 'bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded text-sm';
+                loadBtn.addEventListener('click', () => loadPattern(data));
+                
+                const deleteBtn = document.createElement('button');
+                deleteBtn.textContent = 'Удалить';
+                deleteBtn.className = 'bg-red-600 hover:bg-red-700 px-2 py-1 rounded text-sm';
+                deleteBtn.addEventListener('click', () => deletePattern(name));
+                
+                buttonsDiv.appendChild(loadBtn);
+                buttonsDiv.appendChild(deleteBtn);
+                
+                patternDiv.appendChild(nameSpan);
+                patternDiv.appendChild(buttonsDiv);
+                container.appendChild(patternDiv);
+            });
+        }
+        
+        // Загрузка паттерна
+        function loadPattern(data) {
+            stop();
+            pattern = data.pattern;
+            channelSettings = data.channelSettings;
+            bpm = data.bpm || 120;
+            subdivision = data.subdivision || 16;
+            
+            // Обновляем UI
+            document.getElementById('bpmSlider').value = bpm;
+            document.getElementById('bpmValue').textContent = bpm;
+            document.getElementById('subdivisionSelect').value = subdivision;
+            
+            renderSequencer();
+        }
+        
+        // Удаление паттерна
+        function deletePattern(name) {
+            if (confirm(`Удалить паттерн "${name}"?`)) {
+                const savedPatterns = JSON.parse(localStorage.getItem('dawPatterns') || '{}');
+                delete savedPatterns[name];
+                localStorage.setItem('dawPatterns', JSON.stringify(savedPatterns));
+                loadSavedPatterns();
+            }
+        }
+    </script>
+</body>
+</html>

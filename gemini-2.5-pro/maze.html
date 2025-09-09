@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Maze Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-white flex flex-col items-center justify-center h-screen">
+    <div id="game-container" class="relative">
+        <canvas id="maze-canvas" class="border border-gray-700"></canvas>
+        <div id="ui-container" class="absolute -top-60 left-0 p-4">
+            <h1 class="text-2xl font-bold">Maze Game</h1>
+            <div class="flex space-x-4 mt-2">
+                <p>Level: <span id="level">1</span></p>
+                <p>Bombs: <span id="bombs-remaining">0</span></p>
+            </div>
+            <div class="mt-4">
+                <button id="start-btn" class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">Start</button>
+                <button id="pause-btn" class="bg-yellow-500 hover:bg-yellow-700 text-white font-bold py-2 px-4 rounded hidden">Pause</button>
+            </div>
+            <div id="feedback" class="mt-2"></div>
+            <div class="text-sm text-gray-400 mt-4">
+                Press <span class="bg-gray-700 px-2 py-1 rounded">Space</span> or <span class="bg-gray-700 px-2 py-1 rounded">P</span> to pause/resume
+            </div>
+        </div>
+    </div>
+    <div class="touch-controls fixed bottom-0 left-0 right-0 p-4 flex justify-center md:hidden">
+        <button id="touch-pause" class="bg-yellow-500 hover:bg-yellow-700 text-white font-bold py-4 px-8 rounded text-xl">
+            Pause
+        </button>
+    </div>
+    <script>
+        // Get canvas and 2D rendering context
+        const canvas = document.getElementById('maze-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game state object
+        const state = {
+            level: 1,
+            bombsRemaining: 0,
+            gameStatus: 'initial', // initial, playing, paused, failed, success
+        };
+
+        /**
+         * Generates a maze using the recursive backtracking algorithm.
+         * @param {number} width - The width of the maze in cells.
+         * @param {number} height - The height of the maze in cells.
+         * @returns {Array<Array<object>>} - A 2D array representing the maze structure.
+         */
+        function createMaze(width, height) {
+            // Initialize maze grid
+            const maze = Array.from({ length: height }, () => Array.from({ length: width }, () => ({
+                n: false, s: false, e: false, w: false, visited: false
+            })));
+
+            /**
+             * Gets unvisited neighbors of a cell.
+             * @param {number} x - The x-coordinate of the cell.
+             * @param {number} y - The y-coordinate of the cell.
+             * @returns {Array<object>} - An array of neighboring cells.
+             */
+            function getNeighbors(x, y) {
+                const neighbors = [];
+                if (y > 0 && !maze[y - 1][x].visited) neighbors.push({ x, y: y - 1, dir: 'n' });
+                if (y < height - 1 && !maze[y + 1][x].visited) neighbors.push({ x, y: y + 1, dir: 's' });
+                if (x > 0 && !maze[y][x - 1].visited) neighbors.push({ x: x - 1, y, dir: 'w' });
+                if (x < width - 1 && !maze[y][x + 1].visited) neighbors.push({ x: x + 1, y, dir: 'e' });
+                return neighbors;
+            }
+
+            /**
+             * Shuffles an array in place.
+             * @param {Array} array - The array to shuffle.
+             * @returns {Array} - The shuffled array.
+             */
+            function shuffle(array) {
+                for (let i = array.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [array[i], array[j]] = [array[j], array[i]];
+                }
+                return array;
+            }
+
+            /**
+             * Carves passages through the maze recursively.
+             * @param {number} x - The starting x-coordinate.
+             * @param {number} y - The starting y-coordinate.
+             */
+            function carvePassages(x, y) {
+                maze[y][x].visited = true;
+                const neighbors = shuffle(getNeighbors(x, y));
+
+                for (const neighbor of neighbors) {
+                    if (!maze[neighbor.y][neighbor.x].visited) {
+                        // Remove walls between current cell and neighbor
+                        if (neighbor.dir === 'n') {
+                            maze[y][x].n = true;
+                            maze[neighbor.y][neighbor.x].s = true;
+                        } else if (neighbor.dir === 's') {
+                            maze[y][x].s = true;
+                            maze[neighbor.y][neighbor.x].n = true;
+                        } else if (neighbor.dir === 'w') {
+                            maze[y][x].w = true;
+                            maze[neighbor.y][neighbor.x].e = true;
+                        } else if (neighbor.dir === 'e') {
+                            maze[y][x].e = true;
+                            maze[neighbor.y][neighbor.x].w = true;
+                        }
+                        carvePassages(neighbor.x, neighbor.y);
+                    }
+                }
+            }
+
+            carvePassages(0, 0);
+            return maze;
+        }
+
+        // Constants for maze rendering
+        const CELL_SIZE = 20;
+        const MAZE_WIDTH = 20;
+        const MAZE_HEIGHT = 20;
+
+        // Set canvas dimensions
+        canvas.width = MAZE_WIDTH * CELL_SIZE;
+        canvas.height = MAZE_HEIGHT * CELL_SIZE;
+
+        /**
+         * Draws the maze on the canvas.
+         * @param {Array<Array<object>>} maze - The maze structure to draw.
+         */
+        function drawMaze(maze) {
+            ctx.fillStyle = '#1a202c'; // Dark background
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = '#4a5568'; // Gray walls
+            ctx.lineWidth = 2;
+
+            for (let y = 0; y < MAZE_HEIGHT; y++) {
+                for (let x = 0; x < MAZE_WIDTH; x++) {
+                    const cell = maze[y][x];
+                    const startX = x * CELL_SIZE;
+                    const startY = y * CELL_SIZE;
+
+                    // Draw walls based on cell properties
+                    if (!cell.n) {
+                        ctx.beginPath();
+                        ctx.moveTo(startX, startY);
+                        ctx.lineTo(startX + CELL_SIZE, startY);
+                        ctx.stroke();
+                    }
+                    if (!cell.s) {
+                        ctx.beginPath();
+                        ctx.moveTo(startX, startY + CELL_SIZE);
+                        ctx.lineTo(startX + CELL_SIZE, startY + CELL_SIZE);
+                        ctx.stroke();
+                    }
+                    if (!cell.w) {
+                        ctx.beginPath();
+                        ctx.moveTo(startX, startY);
+                        ctx.lineTo(startX, startY + CELL_SIZE);
+                        ctx.stroke();
+                    }
+                    if (!cell.e) {
+                        ctx.beginPath();
+                        ctx.moveTo(startX + CELL_SIZE, startY);
+                        ctx.lineTo(startX + CELL_SIZE, startY + CELL_SIZE);
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        /**
+         * Solves the maze using Breadth-First Search (BFS) to find the shortest path.
+         * @param {Array<Array<object>>} maze - The maze structure.
+         * @param {object} start - The starting coordinates {x, y}.
+         * @param {object} end - The ending coordinates {x, y}.
+         * @returns {Array<object>|null} - The path from start to end, or null if no path is found.
+         */
+        function solveMaze(maze, start, end) {
+            const queue = [[start]];
+            const visited = new Set([`${start.x},${start.y}`]);
+
+            while (queue.length > 0) {
+                const path = queue.shift();
+                const { x, y } = path[path.length - 1];
+
+                if (x === end.x && y === end.y) {
+                    return path; // Path found
+                }
+
+                const cell = maze[y][x];
+                const neighbors = [];
+
+                // Check for open passages
+                if (cell.n) neighbors.push({ x, y: y - 1 });
+                if (cell.s) neighbors.push({ x, y: y + 1 });
+                if (cell.w) neighbors.push({ x: x - 1, y });
+                if (cell.e) neighbors.push({ x: x + 1, y });
+
+                for (const neighbor of neighbors) {
+                    const key = `${neighbor.x},${neighbor.y}`;
+                    if (!visited.has(key)) {
+                        visited.add(key);
+                        const newPath = [...path, neighbor];
+                        queue.push(newPath);
+                    }
+                }
+            }
+            return null; // No path found
+        }
+
+        // Game objects
+        let player = {};
+        let maze, path;
+        let bombs = [];
+
+        /**
+         * Spawns a bomb at a random position ahead of the player on the path.
+         */
+        function spawnBomb() {
+            // Place bomb a certain number of steps ahead
+            const distanceAhead = 5 + Math.floor(Math.random() * 5);
+            const bombIndex = Math.min(player.pathIndex + distanceAhead, path.length - 1);
+            const bombPosition = path[bombIndex];
+
+            if (bombPosition) {
+                bombs.push({
+                    x: bombPosition.x,
+                    y: bombPosition.y,
+                    active: true
+                });
+                state.bombsRemaining = bombs.filter(b => b.active).length;
+            }
+        }
+
+        /**
+         * Draws active bombs on the canvas.
+         */
+        function drawBombs() {
+            const halfSize = CELL_SIZE / 2;
+            for (const bomb of bombs) {
+                if (bomb.active) {
+                    const x = bomb.x * CELL_SIZE + halfSize;
+                    const y = bomb.y * CELL_SIZE + halfSize;
+                    ctx.fillStyle = 'red';
+                    ctx.beginPath();
+                    ctx.arc(x, y, CELL_SIZE / 4, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        // Event listener for clicking on bombs
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            const clickedCellX = Math.floor(mouseX / CELL_SIZE);
+            const clickedCellY = Math.floor(mouseY / CELL_SIZE);
+
+            // Check if an active bomb was clicked
+            for (const bomb of bombs) {
+                if (bomb.active && bomb.x === clickedCellX && bomb.y === clickedCellY) {
+                    bomb.active = false;
+                    state.bombsRemaining = bombs.filter(b => b.active).length;
+                    spawnBomb(); // Spawn a new bomb
+                    return;
+                }
+            }
+        });
+
+        /**
+         * Draws the player on the canvas.
+         */
+        function drawPlayer() {
+            const halfSize = CELL_SIZE / 2;
+            const x = player.x * CELL_SIZE + halfSize;
+            const y = player.y * CELL_SIZE + halfSize;
+
+            ctx.fillStyle = 'gold';
+            ctx.beginPath();
+            ctx.arc(x, y, CELL_SIZE / 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        /**
+         * Updates the player's position along the solved path.
+         */
+        function updatePlayer() {
+            if (state.gameStatus !== 'playing') return;
+
+            player.progress += player.speed;
+
+            // Move to the next cell in the path
+            if (player.progress >= 1) {
+                player.pathIndex++;
+                if (player.pathIndex >= path.length) {
+                    // Reached the end
+                    if (state.bombsRemaining === 0) {
+                        state.gameStatus = 'success';
+                    } else {
+                        state.gameStatus = 'failed';
+                    }
+                    return;
+                }
+                player.progress = 0;
+                const { x, y } = path[player.pathIndex];
+                player.x = x;
+                player.y = y;
+
+                // Check for collision with an active bomb
+                for (const bomb of bombs) {
+                    if (bomb.active && bomb.x === x && bomb.y === y) {
+                        state.gameStatus = 'failed';
+                        return;
+                    }
+                }
+            }
+        }
+
+        // UI elements
+        const levelEl = document.getElementById('level');
+        const bombsRemainingEl = document.getElementById('bombs-remaining');
+        const startBtn = document.getElementById('start-btn');
+        const pauseBtn = document.getElementById('pause-btn');
+        const feedbackEl = document.getElementById('feedback');
+        const touchPauseBtn = document.getElementById('touch-pause');
+
+        // Event listener for the touch pause button
+        touchPauseBtn.addEventListener('click', () => {
+            if (state.gameStatus === 'playing' || state.gameStatus === 'paused') {
+                pauseBtn.click(); // Trigger the main pause button
+            }
+        });
+
+        /**
+         * Updates the UI elements based on the current game state.
+         */
+        function updateUI() {
+            levelEl.textContent = state.level;
+            bombsRemainingEl.textContent = state.bombsRemaining;
+
+            // Update button visibility and text
+            if (state.gameStatus === 'initial' || state.gameStatus === 'failed' || state.gameStatus === 'success') {
+                startBtn.textContent = 'Start Game';
+                if (state.gameStatus !== 'initial') startBtn.textContent = 'Restart';
+                startBtn.classList.remove('hidden');
+                pauseBtn.classList.add('hidden');
+                if (state.gameStatus === 'success') {
+                    feedbackEl.textContent = 'You win!';
+                    feedbackEl.classList.add('text-green-500');
+                } else if (state.gameStatus === 'failed') {
+                    feedbackEl.textContent = 'Game Over!';
+                    feedbackEl.classList.add('text-red-500');
+                }
+            } else if (state.gameStatus === 'playing') {
+                startBtn.classList.add('hidden');
+                pauseBtn.classList.remove('hidden');
+                pauseBtn.textContent = 'Pause';
+                touchPauseBtn.textContent = 'Pause';
+            } else if (state.gameStatus === 'paused') {
+                pauseBtn.textContent = 'Resume';
+                touchPauseBtn.textContent = 'Resume';
+            }
+        }
+
+        // Event listener for the start/restart button
+        startBtn.addEventListener('click', () => {
+            init();
+        });
+
+        // Event listener for the pause/resume button
+        pauseBtn.addEventListener('click', () => {
+            if (state.gameStatus === 'playing') {
+                state.gameStatus = 'paused';
+            } else if (state.gameStatus === 'paused') {
+                state.gameStatus = 'playing';
+                gameLoop(); // Resume the game loop
+            }
+            updateUI();
+        });
+
+        /**
+         * The main game loop, called on each frame.
+         */
+        function gameLoop() {
+            if (state.gameStatus !== 'playing') return;
+
+            updatePlayer();
+            drawMaze(maze);
+            drawBombs();
+            drawPlayer();
+            updateUI();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        /**
+         * Initializes or resets the game.
+         */
+        function init() {
+            feedbackEl.textContent = '';
+            feedbackEl.className = 'mt-2';
+            maze = createMaze(MAZE_WIDTH, MAZE_HEIGHT);
+            path = solveMaze(maze, {x: 0, y: 0}, {x: MAZE_WIDTH - 1, y: MAZE_HEIGHT - 1});
+            bombs = [];
+            
+            // Initialize player at the start of the path
+            player = {
+                path: path,
+                pathIndex: 0,
+                x: path[0].x,
+                y: path[0].y,
+                speed: 0.05, // cells per frame
+                progress: 0
+            };
+
+            state.gameStatus = 'playing';
+            spawnBomb();
+            gameLoop();
+            updateUI();
+        }
+
+        // Keyboard controls for pause/resume
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'Space' || e.code === 'KeyP') {
+                if (state.gameStatus === 'playing' || state.gameStatus === 'paused') {
+                    pauseBtn.click();
+                }
+            }
+        });
+
+        // Initial render
+        drawMaze(createMaze(MAZE_WIDTH, MAZE_HEIGHT));
+        updateUI();
+    </script>
+</body>
+</html>

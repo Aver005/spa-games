@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Mini DAW</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .step.active { background-color: #22c55e; }
+    .step.playing { outline: 2px solid #facc15; }
+  </style>
+</head>
+<body class="bg-gray-900 text-white p-4">
+  <div class="max-w-6xl mx-auto">
+    <h1 class="text-2xl font-bold mb-4">🎛️ Mini DAW Sequencer</h1>
+    <div class="flex flex-col gap-4">
+      <div id="controls" class="flex flex-wrap gap-4 items-center">
+        <label>BPM: <input type="range" id="bpm" min="60" max="200" value="120" class="w-40" /></label>
+        <span id="bpmVal" class="font-mono">120</span>
+        <button id="play" class="bg-green-600 px-4 py-1 rounded">Play</button>
+        <button id="stop" class="bg-red-600 px-4 py-1 rounded">Stop</button>
+        <label><input type="checkbox" id="loop" class="mr-1">Loop</label>
+        <button id="export" class="bg-blue-600 px-3 py-1 rounded">Export</button>
+        <input type="file" id="import" class="hidden" />
+        <button onclick="document.getElementById('import').click()" class="bg-yellow-600 px-3 py-1 rounded">Import</button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table-auto border-collapse w-full">
+          <thead>
+            <tr>
+              <th class="text-left">Track</th>
+              <th colspan="16">Steps</th>
+              <th>Vol</th>
+              <th>Pan</th>
+              <th>Pitch</th>
+            </tr>
+          </thead>
+          <tbody id="sequencer"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  const tracks = [
+    { name: 'Kick', url: 'https://cdn.jsdelivr.net/gh/nbrosowsky/808-kits/kicks/kick-808.wav' },
+    { name: 'Snare', url: 'https://cdn.jsdelivr.net/gh/nbrosowsky/808-kits/snares/snare-808.wav' },
+    { name: 'Hi-Hat', url: 'https://cdn.jsdelivr.net/gh/nbrosowsky/808-kits/hats/hat-808.wav' },
+    { name: 'Bass', synth: 'sine' },
+    { name: 'Synth', synth: 'square' },
+    { name: 'Pad', synth: 'triangle' },
+  ];
+
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  let buffers = {};
+  let sequence = JSON.parse(localStorage.getItem('sequence')) || tracks.map(() => ({
+    steps: Array(16).fill(false),
+    vol: 0.8,
+    pan: 0,
+    pitch: 0
+  }));
+
+  const bpmSlider = document.getElementById('bpm');
+  const bpmVal = document.getElementById('bpmVal');
+  bpmSlider.oninput = () => bpmVal.textContent = bpmSlider.value;
+
+  let playing = false, currentStep = 0, interval;
+
+  async function loadSamples() {
+    for (let i = 0; i < tracks.length; i++) {
+      if (tracks[i].url) {
+        const res = await fetch(tracks[i].url);
+        const arrayBuffer = await res.arrayBuffer();
+        buffers[i] = await audioCtx.decodeAudioData(arrayBuffer);
+      }
+    }
+  }
+
+  function playSound(i, pitch, vol, pan) {
+    const gain = audioCtx.createGain();
+    gain.gain.value = vol;
+
+    const panner = audioCtx.createStereoPanner();
+    panner.pan.value = pan;
+
+    gain.connect(panner).connect(audioCtx.destination);
+
+    if (buffers[i]) {
+      const src = audioCtx.createBufferSource();
+      src.buffer = buffers[i];
+      src.connect(gain);
+      src.start();
+    } else {
+      const osc = audioCtx.createOscillator();
+      osc.type = tracks[i].synth;
+      osc.frequency.value = 220 * Math.pow(2, pitch);
+      osc.connect(gain);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.2);
+    }
+  }
+
+  function renderSequencer() {
+    const tbody = document.getElementById('sequencer');
+    tbody.innerHTML = '';
+    tracks.forEach((t, i) => {
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td>${t.name}</td>
+        ${sequence[i].steps.map((active, j) => `
+          <td>
+            <div class="w-6 h-6 step rounded cursor-pointer ${active ? 'active' : ''}" data-track="${i}" data-step="${j}"></div>
+          </td>
+        `).join('')}
+        <td><input type="range" min="0" max="1" step="0.01" value="${sequence[i].vol}" class="w-20" data-vol="${i}"></td>
+        <td><input type="range" min="-1" max="1" step="0.01" value="${sequence[i].pan}" class="w-20" data-pan="${i}"></td>
+        <td><input type="range" min="-2" max="2" step="1" value="${sequence[i].pitch}" class="w-16" data-pitch="${i}"></td>
+      `;
+      tbody.appendChild(row);
+    });
+
+    document.querySelectorAll('.step').forEach(el =>
+      el.onclick = () => {
+        const i = +el.dataset.track, j = +el.dataset.step;
+        sequence[i].steps[j] = !sequence[i].steps[j];
+        localStorage.setItem('sequence', JSON.stringify(sequence));
+        renderSequencer();
+      });
+
+    document.querySelectorAll('[data-vol]').forEach(el =>
+      el.oninput = () => { sequence[+el.dataset.vol].vol = +el.value });
+
+    document.querySelectorAll('[data-pan]').forEach(el =>
+      el.oninput = () => { sequence[+el.dataset.pan].pan = +el.value });
+
+    document.querySelectorAll('[data-pitch]').forEach(el =>
+      el.oninput = () => { sequence[+el.dataset.pitch].pitch = +el.value });
+  }
+
+  function startPlayback() {
+    if (playing) return;
+    playing = true;
+    const bpm = +bpmSlider.value;
+    const stepTime = 60 / bpm / 4;
+    interval = setInterval(() => {
+      for (let i = 0; i < sequence.length; i++) {
+        if (sequence[i].steps[currentStep]) {
+          playSound(i, sequence[i].pitch, sequence[i].vol, sequence[i].pan);
+        }
+      }
+
+      document.querySelectorAll('.step').forEach(el =>
+        el.classList.toggle('playing', +el.dataset.step === currentStep));
+
+      currentStep = (currentStep + 1) % 16;
+      if (!document.getElementById('loop').checked && currentStep === 0) stopPlayback();
+    }, stepTime * 1000);
+  }
+
+  function stopPlayback() {
+    playing = false;
+    clearInterval(interval);
+    currentStep = 0;
+    document.querySelectorAll('.step').forEach(el => el.classList.remove('playing'));
+  }
+
+  document.getElementById('play').onclick = () => {
+    audioCtx.resume();
+    startPlayback();
+  };
+  document.getElementById('stop').onclick = stopPlayback;
+
+  document.getElementById('export').onclick = () => {
+    const blob = new Blob([JSON.stringify(sequence)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'pattern.json';
+    a.click();
+  };
+
+  document.getElementById('import').onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      sequence = JSON.parse(reader.result);
+      localStorage.setItem('sequence', JSON.stringify(sequence));
+      renderSequencer();
+    };
+    reader.readAsText(file);
+  };
+
+  loadSamples().then(renderSequencer);
+  </script>
+</body>
+</html>

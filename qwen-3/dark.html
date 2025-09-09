@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flashlight Survival Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 1200px;
+            height: 800px;
+            margin: 0 auto;
+            overflow: hidden;
+            background: #000;
+            cursor: none;
+        }
+
+        #gameCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-family: Arial, sans-serif;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            font-family: Arial, sans-serif;
+            z-index: 20;
+        }
+
+        #gameOver h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+        }
+
+        #gameOver button {
+            padding: 10px 20px;
+            font-size: 18px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body class="bg-black flex justify-center items-center h-screen">
+    <!-- 
+    Rendering Choice: Canvas API
+    Main Mechanics: 
+      - Player moves with WASD, flashlight follows mouse with distance-based dimming
+      - Collectibles, walls, traps, and zombies only visible within flashlight
+      - Zombies chase player slowly; contact = game over
+      - Traps cause instant death
+      - Some collectibles give temporary flashlight buffs
+  -->
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="1200" height="800"></canvas>
+        <div id="ui">
+            <div id="buffDisplay" class="text-sm"></div>
+        </div>
+        <div id="gameOver" class="flex">
+            <h1>GAME OVER</h1>
+            <button id="restartButton"
+                class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded">Restart</button>
+        </div>
+    </div>
+
+    <script>
+        // Game state
+        const gameState = {
+            player: {
+                x: 600,
+                y: 400,
+                speed: 3,
+                radius: 10,
+                alive: true
+            },
+            mouse: {
+                x: 600,
+                y: 400
+            },
+            keys: {
+                w: false,
+                a: false,
+                s: false,
+                d: false
+            },
+            collectibles: [],
+            walls: [],
+            traps: [],
+            zombies: [],
+            buffs: [],
+            flashlight: {
+                baseRadius: 100,
+                currentRadius: 100,
+                maxRadius: 200,
+                minAlpha: 0.2,
+                maxAlpha: 0.8
+            },
+            gameRunning: true
+        };
+
+        // Canvas setup
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const uiDisplay = document.getElementById('buffDisplay');
+        const gameOverScreen = document.getElementById('gameOver');
+        const restartButton = document.getElementById('restartButton');
+
+        // Initialize game objects
+        function initGame()
+        {
+            gameState.player.x = 600;
+            gameState.player.y = 400;
+            gameState.player.alive = true;
+            gameState.gameRunning = true;
+            gameState.collectibles = [];
+            gameState.walls = [];
+            gameState.traps = [];
+            gameState.zombies = [];
+            gameState.buffs = [];
+            gameState.flashlight.currentRadius = gameState.flashlight.baseRadius;
+
+            // Create walls
+            for (let i = 0; i < 15; i++)
+            {
+                gameState.walls.push({
+                    x: Math.random() * 1100 + 50,
+                    y: Math.random() * 700 + 50,
+                    width: Math.random() * 80 + 20,
+                    height: Math.random() * 80 + 20
+                });
+            }
+
+            // Create collectibles
+            for (let i = 0; i < 30; i++)
+            {
+                gameState.collectibles.push({
+                    x: Math.random() * 1150 + 25,
+                    y: Math.random() * 750 + 25,
+                    radius: 8,
+                    type: Math.random() > 0.7 ? 'buff' : 'normal', // 30% chance for buff collectible
+                    collected: false
+                });
+            }
+
+            // Create traps
+            for (let i = 0; i < 10; i++)
+            {
+                gameState.traps.push({
+                    x: Math.random() * 1150 + 25,
+                    y: Math.random() * 750 + 25,
+                    radius: 12
+                });
+            }
+
+            // Create zombies
+            for (let i = 0; i < 5; i++)
+            {
+                gameState.zombies.push({
+                    x: Math.random() * 1100 + 50,
+                    y: Math.random() * 700 + 50,
+                    speed: 0.8,
+                    radius: 15
+                });
+            }
+
+            gameOverScreen.style.display = 'none';
+        }
+
+        // Event listeners
+        window.addEventListener('keydown', (e) =>
+        {
+            if (!gameState.gameRunning) return;
+            switch (e.key.toLowerCase())
+            {
+                case 'w': gameState.keys.w = true; break;
+                case 'a': gameState.keys.a = true; break;
+                case 's': gameState.keys.s = true; break;
+                case 'd': gameState.keys.d = true; break;
+            }
+        });
+
+        window.addEventListener('keyup', (e) =>
+        {
+            if (!gameState.gameRunning) return;
+            switch (e.key.toLowerCase())
+            {
+                case 'w': gameState.keys.w = false; break;
+                case 'a': gameState.keys.a = false; break;
+                case 's': gameState.keys.s = false; break;
+                case 'd': gameState.keys.d = false; break;
+            }
+        });
+
+        canvas.addEventListener('mousemove', (e) =>
+        {
+            const rect = canvas.getBoundingClientRect();
+            gameState.mouse.x = e.clientX - rect.left;
+            gameState.mouse.y = e.clientY - rect.top;
+        });
+
+        restartButton.addEventListener('click', () =>
+        {
+            initGame();
+        });
+
+        // Update player position based on key presses
+        function updatePlayer()
+        {
+            if (gameState.keys.w) gameState.player.y -= gameState.player.speed;
+            if (gameState.keys.s) gameState.player.y += gameState.player.speed;
+            if (gameState.keys.a) gameState.player.x -= gameState.player.speed;
+            if (gameState.keys.d) gameState.player.x += gameState.player.speed;
+
+            // Keep player within bounds
+            gameState.player.x = Math.max(gameState.player.radius, Math.min(canvas.width - gameState.player.radius, gameState.player.x));
+            gameState.player.y = Math.max(gameState.player.radius, Math.min(canvas.height - gameState.player.radius, gameState.player.y));
+
+            // Check wall collisions
+            for (const wall of gameState.walls)
+            {
+                if (
+                    gameState.player.x + gameState.player.radius > wall.x &&
+                    gameState.player.x - gameState.player.radius < wall.x + wall.width &&
+                    gameState.player.y + gameState.player.radius > wall.y &&
+                    gameState.player.y - gameState.player.radius < wall.y + wall.height
+                )
+                {
+                    // Simple collision response - push player back
+                    if (gameState.keys.w) gameState.player.y += gameState.player.speed;
+                    if (gameState.keys.s) gameState.player.y -= gameState.player.speed;
+                    if (gameState.keys.a) gameState.player.x += gameState.player.speed;
+                    if (gameState.keys.d) gameState.player.x -= gameState.player.speed;
+                }
+            }
+        }
+
+        // Update flashlight based on distance from player to mouse
+        function updateFlashlight()
+        {
+            const dx = gameState.mouse.x - gameState.player.x;
+            const dy = gameState.mouse.y - gameState.player.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            // Reduce radius and alpha based on distance
+            const maxEffectiveDistance = 300;
+            const distanceRatio = Math.min(1, distance / maxEffectiveDistance);
+
+            // Apply any active buffs
+            let buffMultiplier = 1;
+            for (const buff of gameState.buffs)
+            {
+                buffMultiplier = Math.max(buffMultiplier, buff.multiplier);
+            }
+
+            gameState.flashlight.currentRadius = gameState.flashlight.baseRadius * buffMultiplier * (1 - distanceRatio * 0.5);
+            gameState.flashlight.currentAlpha = gameState.flashlight.maxAlpha - (distanceRatio * (gameState.flashlight.maxAlpha - gameState.flashlight.minAlpha));
+        }
+
+        // Check collectible collisions
+        function checkCollectibles()
+        {
+            for (let i = 0; i < gameState.collectibles.length; i++)
+            {
+                const collectible = gameState.collectibles[i];
+                if (collectible.collected) continue;
+
+                const dx = gameState.player.x - collectible.x;
+                const dy = gameState.player.y - collectible.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance < gameState.player.radius + collectible.radius)
+                {
+                    collectible.collected = true;
+
+                    if (collectible.type === 'buff')
+                    {
+                        // Add temporary buff (2x radius for 10 seconds)
+                        gameState.buffs.push({
+                            multiplier: 2,
+                            duration: 10000, // 10 seconds
+                            startTime: Date.now()
+                        });
+                    }
+                }
+            }
+        }
+
+        // Check trap collisions
+        function checkTraps()
+        {
+            for (const trap of gameState.traps)
+            {
+                const dx = gameState.player.x - trap.x;
+                const dy = gameState.player.y - trap.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance < gameState.player.radius + trap.radius)
+                {
+                    // Instant death on trap contact
+                    endGame();
+                }
+            }
+        }
+
+        // Update zombies
+        function updateZombies()
+        {
+            for (const zombie of gameState.zombies)
+            {
+                // Calculate direction to player
+                const dx = gameState.player.x - zombie.x;
+                const dy = gameState.player.y - zombie.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance > 0)
+                {
+                    zombie.x += (dx / distance) * zombie.speed;
+                    zombie.y += (dy / distance) * zombie.speed;
+                }
+
+                // Check collision with player
+                if (distance < gameState.player.radius + zombie.radius)
+                {
+                    endGame();
+                }
+            }
+        }
+
+        // Update and clean up buffs
+        function updateBuffs()
+        {
+            const now = Date.now();
+            for (let i = gameState.buffs.length - 1; i >= 0; i--)
+            {
+                const buff = gameState.buffs[i];
+                if (now - buff.startTime > buff.duration)
+                {
+                    gameState.buffs.splice(i, 1);
+                }
+            }
+        }
+
+        // End game
+        function endGame()
+        {
+            gameState.player.alive = false;
+            gameState.gameRunning = false;
+            gameOverScreen.style.display = 'flex';
+        }
+
+        // Check if point is within flashlight radius
+        function isPointInLight(x, y)
+        {
+            const dx = x - gameState.mouse.x;
+            const dy = y - gameState.mouse.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            return distance <= gameState.flashlight.currentRadius;
+        }
+
+        // Render game
+        function render()
+        {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Create a temporary canvas for the scene
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+
+            // Draw background
+            tempCtx.fillStyle = '#111';
+            tempCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw walls
+            for (const wall of gameState.walls)
+            {
+                if (isPointInLight(wall.x + wall.width / 2, wall.y + wall.height / 2))
+                {
+                    tempCtx.fillStyle = '#555';
+                    tempCtx.fillRect(wall.x, wall.y, wall.width, wall.height);
+                }
+            }
+
+            // Draw collectibles
+            for (const collectible of gameState.collectibles)
+            {
+                if (!collectible.collected && isPointInLight(collectible.x, collectible.y))
+                {
+                    tempCtx.fillStyle = collectible.type === 'buff' ? '#00ff00' : '#ffff00';
+                    tempCtx.beginPath();
+                    tempCtx.arc(collectible.x, collectible.y, collectible.radius, 0, Math.PI * 2);
+                    tempCtx.fill();
+                }
+            }
+
+            // Draw traps
+            for (const trap of gameState.traps)
+            {
+                if (isPointInLight(trap.x, trap.y))
+                {
+                    tempCtx.fillStyle = '#ff0000';
+                    tempCtx.beginPath();
+                    tempCtx.arc(trap.x, trap.y, trap.radius, 0, Math.PI * 2);
+                    tempCtx.fill();
+
+                    // Draw X for trap
+                    tempCtx.strokeStyle = '#000';
+                    tempCtx.lineWidth = 2;
+                    tempCtx.beginPath();
+                    tempCtx.moveTo(trap.x - trap.radius / 2, trap.y - trap.radius / 2);
+                    tempCtx.lineTo(trap.x + trap.radius / 2, trap.y + trap.radius / 2);
+                    tempCtx.moveTo(trap.x + trap.radius / 2, trap.y - trap.radius / 2);
+                    tempCtx.lineTo(trap.x - trap.radius / 2, trap.y + trap.radius / 2);
+                    tempCtx.stroke();
+                }
+            }
+
+            // Draw zombies
+            for (const zombie of gameState.zombies)
+            {
+                if (isPointInLight(zombie.x, zombie.y))
+                {
+                    tempCtx.fillStyle = '#3a8c3f';
+                    tempCtx.beginPath();
+                    tempCtx.arc(zombie.x, zombie.y, zombie.radius, 0, Math.PI * 2);
+                    tempCtx.fill();
+                }
+            }
+
+            // Draw player
+            tempCtx.fillStyle = '#3498db';
+            tempCtx.beginPath();
+            tempCtx.arc(gameState.player.x, gameState.player.y, gameState.player.radius, 0, Math.PI * 2);
+            tempCtx.fill();
+
+            // Create light mask
+            ctx.fillStyle = 'black';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Create radial gradient for flashlight
+            const gradient = ctx.createRadialGradient(
+                gameState.mouse.x, gameState.mouse.y, 0,
+                gameState.mouse.x, gameState.mouse.y, gameState.flashlight.currentRadius
+            );
+            gradient.addColorStop(0, `rgba(255, 255, 255, ${gameState.flashlight.currentAlpha})`);
+            gradient.addColorStop(1, 'rgba(0, 0, 0, 1)');
+
+            // Draw the scene with the light mask
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.restore();
+
+            // Draw the actual scene
+            ctx.save();
+            ctx.globalCompositeOperation = 'source-in';
+            ctx.drawImage(tempCanvas, 0, 0);
+            ctx.restore();
+
+            // Update UI
+            updateUI();
+        }
+
+        // Update UI display
+        function updateUI()
+        {
+            let buffText = '';
+            for (const buff of gameState.buffs)
+            {
+                const remaining = Math.ceil((buff.duration - (Date.now() - buff.startTime)) / 1000);
+                buffText += `Flashlight Boost: ${remaining}s `;
+            }
+            uiDisplay.textContent = buffText;
+        }
+
+        // Game loop
+        function gameLoop()
+        {
+            if (gameState.gameRunning)
+            {
+                updatePlayer();
+                updateFlashlight();
+                checkCollectibles();
+                checkTraps();
+                updateZombies();
+                updateBuffs();
+            }
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        initGame();
+        gameLoop();
+    </script>
+</body>
+
+</html>

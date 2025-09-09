@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Warcube - Minimalist Top-Down Shooter</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #121212;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        canvas {
+            border: 1px solid #333;
+            background-color: #1a1a1a;
+            display: block;
+        }
+
+        #gameUI {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 14px;
+            text-shadow: 1px 1px 2px black;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        #waveInfo {
+            background-color: rgba(0, 0, 0, 0.5);
+            padding: 5px 10px;
+            border-radius: 3px;
+        }
+
+        #currency {
+            background-color: rgba(0, 100, 0, 0.5);
+            padding: 5px 10px;
+            border-radius: 3px;
+        }
+
+        #ammo {
+            background-color: rgba(100, 100, 0, 0.5);
+            padding: 5px 10px;
+            border-radius: 3px;
+        }
+
+        #health {
+            background-color: rgba(100, 0, 0, 0.5);
+            padding: 5px 10px;
+            border-radius: 3px;
+            width: 200px;
+        }
+
+        #healthBar {
+            height: 10px;
+            background-color: #555;
+            margin-top: 3px;
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        #healthFill {
+            height: 100%;
+            background-color: #f00;
+            width: 100%;
+            transition: width 0.1s;
+        }
+
+        #shop {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.9);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+        }
+
+        #shopTitle {
+            font-size: 32px;
+            margin-bottom: 20px;
+            color: #4CAF50;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        #shopGrid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            width: 80%;
+            max-width: 800px;
+        }
+
+        .upgrade {
+            background-color: rgba(30, 30, 30, 0.8);
+            border: 1px solid #444;
+            border-radius: 5px;
+            padding: 15px;
+            text-align: center;
+            cursor: pointer;
+            transition: transform 0.1s, background-color 0.1s;
+            color: white;
+        }
+
+        .upgrade:hover {
+            background-color: rgba(50, 50, 50, 0.8);
+            transform: scale(1.05);
+        }
+
+        .upgrade:active {
+            transform: scale(0.98);
+        }
+
+        .upgrade-icon {
+            width: 50px;
+            height: 50px;
+            margin: 0 auto 10px;
+            background-color: #333;
+            border-radius: 5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+        }
+
+        .upgrade-name {
+            font-size: 16px;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        .upgrade-desc {
+            font-size: 12px;
+            color: #aaa;
+            margin-bottom: 10px;
+        }
+
+        .upgrade-cost {
+            font-size: 14px;
+            color: #4CAF50;
+        }
+
+        .upgrade-owned {
+            background-color: rgba(0, 50, 0, 0.5);
+            cursor: not-allowed;
+        }
+
+        #startWaveBtn {
+            margin-top: 30px;
+            padding: 10px 30px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 18px;
+            cursor: pointer;
+            transition: background-color 0.1s;
+        }
+
+        #startWaveBtn:hover {
+            background-color: #45a049;
+        }
+
+        #upgradeIcons {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            display: flex;
+            gap: 5px;
+        }
+
+        .upgrade-icon-active {
+            width: 30px;
+            height: 30px;
+            background-color: rgba(0, 100, 0, 0.5);
+            border-radius: 3px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            color: white;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(100, 0, 0, 0.8);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            color: white;
+            text-align: center;
+        }
+
+        #gameOver h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+        }
+
+        #gameOver p {
+            font-size: 20px;
+            margin-bottom: 30px;
+        }
+
+        #restartBtn {
+            padding: 12px 30px;
+            background-color: #f44;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 18px;
+            cursor: pointer;
+            transition: background-color 0.1s;
+        }
+
+        #restartBtn:hover {
+            background-color: #d33;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="gameUI">
+        <div id="waveInfo">Wave: 0</div>
+        <div id="currency">\$0</div>
+        <div id="ammo">0/0</div>
+        <div id="health">
+            Health
+            <div id="healthBar">
+                <div id="healthFill"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="upgradeIcons"></div>
+
+    <div id="shop">
+        <div id="shopTitle">UPGRADES</div>
+        <div id="shopGrid"></div>
+        <button id="startWaveBtn">Start Wave</button>
+    </div>
+
+    <div id="gameOver">
+        <h1>GAME OVER</h1>
+        <p>You survived <span id="finalWave">0</span> waves</p>
+        <button id="restartBtn">Play Again</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        // ========== GAME CONSTANTS ==========
+        const GAME_WIDTH = 1000;
+        const GAME_HEIGHT = 800;
+        const PLAYER_SIZE = 30;
+        const ENEMY_SIZE = 25;
+        const BULLET_SIZE = 8;
+        const PLAYER_SPEED = 5;
+        const ENEMY_SPEED = 2;
+        const BULLET_SPEED = 10;
+        const PLAYER_HEALTH = 100;
+        const ENEMY_HEALTH = 30;
+        const BASE_ENEMIES = 5;
+        const GROWTH_RATE = 1.5;
+        const WAVE_REWARD_MULTIPLIER = 10;
+        const RELOAD_TIME = 1.5; // seconds
+        const MUZZLE_FLASH_DURATION = 0.1; // seconds
+        const PARTICLE_LIFETIME = 1; // seconds
+        const CRYO_SLOW_AMOUNT = 0.5;
+        const CRYO_DURATION = 2; // seconds
+        const DISPLACER_CHANCE = 0.2;
+        const VAMPIRIC_HEAL = 5;
+
+        // ========== SOUND EFFECTS (Base64 encoded) ==========
+        const sounds = {
+            shoot: "data:audio/wav;base64,UklGRl9vT19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU...",
+            reload: "data:audio/wav;base64,UklGRkZ5T19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU...",
+            hit: "data:audio/wav;base64,UklGRmx5T19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU...",
+            explode: "data:audio/wav;base64,UklGRmR5T19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU...",
+            purchase: "data:audio/wav;base64,UklGRlJ5T19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU...",
+            waveStart: "data:audio/wav;base64,UklGRkt5T19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU..."
+        };
+
+        // ========== GAME CLASSES ==========
+        class Vector2
+        {
+            constructor(x = 0, y = 0)
+            {
+                this.x = x;
+                this.y = y;
+            }
+
+            add(v)
+            {
+                return new Vector2(this.x + v.x, this.y + v.y);
+            }
+
+            subtract(v)
+            {
+                return new Vector2(this.x - v.x, this.y - v.y);
+            }
+
+            multiply(scalar)
+            {
+                return new Vector2(this.x * scalar, this.y * scalar);
+            }
+
+            normalize()
+            {
+                const length = this.length();
+                return length > 0 ? this.multiply(1 / length) : new Vector2();
+            }
+
+            length()
+            {
+                return Math.sqrt(this.x * this.x + this.y * this.y);
+            }
+
+            distanceTo(v)
+            {
+                return Math.sqrt(Math.pow(this.x - v.x, 2) + Math.pow(this.y - v.y, 2));
+            }
+
+            angleTo(v)
+            {
+                return Math.atan2(v.y - this.y, v.x - this.x);
+            }
+        }
+
+        class Entity
+        {
+            constructor(x, y, size, color)
+            {
+                this.position = new Vector2(x, y);
+                this.size = size;
+                this.color = color;
+                this.velocity = new Vector2();
+                this.health = 100;
+                this.maxHealth = 100;
+                this.rotation = 0;
+                this.isDead = false;
+            }
+
+            draw(ctx)
+            {
+                ctx.save();
+                ctx.translate(this.position.x, this.position.y);
+                ctx.rotate(this.rotation);
+
+                // Draw health bar
+                if (this.health < this.maxHealth)
+                {
+                    const healthWidth = this.size * 1.2;
+                    const healthHeight = 4;
+                    ctx.fillStyle = '#333';
+                    ctx.fillRect(-healthWidth / 2, -this.size / 2 - 10, healthWidth, healthHeight);
+                    ctx.fillStyle = '#f00';
+                    ctx.fillRect(-healthWidth / 2, -this.size / 2 - 10, healthWidth * (this.health / this.maxHealth), healthHeight);
+                }
+
+                // Draw main cube
+                ctx.fillStyle = this.color;
+                ctx.fillRect(-this.size / 2, -this.size / 2, this.size, this.size);
+
+                // Draw highlight
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+                ctx.fillRect(-this.size / 2, -this.size / 2, this.size * 0.2, this.size);
+
+                ctx.restore();
+            }
+
+            update(dt)
+            {
+                this.position = this.position.add(this.velocity.multiply(dt));
+            }
+
+            takeDamage(amount)
+            {
+                this.health -= amount;
+                if (this.health <= 0)
+                {
+                    this.health = 0;
+                    this.isDead = true;
+                }
+            }
+
+            heal(amount)
+            {
+                this.health = Math.min(this.health + amount, this.maxHealth);
+            }
+        }
+
+        class Player extends Entity
+        {
+            constructor(x, y)
+            {
+                super(x, y, PLAYER_SIZE, '#4CAF50');
+                this.health = PLAYER_HEALTH;
+                this.maxHealth = PLAYER_HEALTH;
+                this.magazine = 10;
+                this.maxMagazine = 10;
+                this.ammo = this.maxMagazine;
+                this.reloadProgress = 0;
+                this.isReloading = false;
+                this.shootCooldown = 0;
+                this.shootCooldownMax = 0.2;
+                this.damage = 10;
+                this.upgrades = {
+                    extendedMag: 0,
+                    highCaliber: 0,
+                    cryoRounds: false,
+                    displacer: false,
+                    vampiric: false
+                };
+            }
+
+            update(dt)
+            {
+                super.update(dt);
+
+                // Handle shooting cooldown
+                if (this.shootCooldown > 0)
+                {
+                    this.shootCooldown -= dt;
+                }
+
+                // Handle reloading
+                if (this.isReloading)
+                {
+                    this.reloadProgress += dt / RELOAD_TIME;
+                    if (this.reloadProgress >= 1)
+                    {
+                        this.isReloading = false;
+                        this.ammo = this.maxMagazine;
+                        this.reloadProgress = 0;
+                        playSound('reload');
+                    }
+                }
+            }
+
+            startReload()
+            {
+                if (!this.isReloading && this.ammo < this.maxMagazine)
+                {
+                    this.isReloading = true;
+                    this.reloadProgress = 0;
+                }
+            }
+
+            canShoot()
+            {
+                return this.ammo > 0 && this.shootCooldown <= 0 && !this.isReloading;
+            }
+
+            shoot(targetPos)
+            {
+                if (this.canShoot())
+                {
+                    this.ammo--;
+                    this.shootCooldown = this.shootCooldownMax;
+                    return new Bullet(
+                        this.position.x, this.position.y,
+                        targetPos.x, targetPos.y,
+                        this.damage,
+                        this.upgrades.cryoRounds,
+                        this.upgrades.displacer
+                    );
+                }
+                return null;
+            }
+        }
+
+        class Enemy extends Entity
+        {
+            constructor(x, y, target)
+            {
+                super(x, y, ENEMY_SIZE, '#F44336');
+                this.target = target;
+                this.health = ENEMY_HEALTH;
+                this.maxHealth = ENEMY_HEALTH;
+                this.speed = ENEMY_SPEED;
+                this.isSlowed = false;
+                this.slowTimer = 0;
+                this.aggroPulse = 0;
+                this.aggroPulseDir = 1;
+            }
+
+            update(dt, playerPos)
+            {
+                super.update(dt);
+
+                // Update slow effect
+                if (this.isSlowed)
+                {
+                    this.slowTimer -= dt;
+                    if (this.slowTimer <= 0)
+                    {
+                        this.isSlowed = false;
+                        this.speed = ENEMY_SPEED;
+                    }
+                }
+
+                // Aggro pulse animation
+                this.aggroPulse += dt * this.aggroPulseDir * 2;
+                if (this.aggroPulse >= 1) this.aggroPulseDir = -1;
+                if (this.aggroPulse <= 0.5) this.aggroPulseDir = 1;
+
+                // Move toward player
+                const direction = playerPos.subtract(this.position).normalize();
+                this.velocity = direction.multiply(this.speed * (this.isSlowed ? CRYO_SLOW_AMOUNT : 1));
+            }
+
+            draw(ctx)
+            {
+                // Draw aggro pulse effect
+                const pulseSize = this.size * this.aggroPulse;
+                ctx.fillStyle = `rgba(255, 50, 50, ${0.3 * (1 - (this.aggroPulse - 0.5))})`;
+                ctx.beginPath();
+                ctx.arc(this.position.x, this.position.y, pulseSize / 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                super.draw(ctx);
+            }
+
+            applySlow()
+            {
+                if (!this.isSlowed)
+                {
+                    this.isSlowed = true;
+                    this.slowTimer = CRYO_DURATION;
+                    this.speed = ENEMY_SPEED * CRYO_SLOW_AMOUNT;
+                } else
+                {
+                    this.slowTimer = CRYO_DURATION; // Reset timer
+                }
+            }
+        }
+
+        class Bullet
+        {
+            constructor(x, y, targetX, targetY, damage, isCryo, hasDisplacer)
+            {
+                this.position = new Vector2(x, y);
+                this.velocity = new Vector2(targetX - x, targetY - y).normalize().multiply(BULLET_SPEED);
+                this.size = BULLET_SIZE;
+                this.color = '#FFEB3B';
+                this.damage = damage;
+                this.isCryo = isCryo;
+                this.hasDisplacer = hasDisplacer;
+                this.lifetime = 2; // seconds
+                this.age = 0;
+                this.trail = [];
+                this.maxTrailLength = 10;
+            }
+
+            update(dt)
+            {
+                this.position = this.position.add(this.velocity.multiply(dt));
+                this.age += dt;
+
+                // Add to trail
+                this.trail.push(new Vector2(this.position.x, this.position.y));
+                if (this.trail.length > this.maxTrailLength)
+                {
+                    this.trail.shift();
+                }
+            }
+
+            draw(ctx)
+            {
+                // Draw trail
+                if (this.trail.length > 1)
+                {
+                    ctx.strokeStyle = `rgba(255, 235, 59, ${0.5 - this.age / this.lifetime * 0.3})`;
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(this.trail[0].x, this.trail[0].y);
+
+                    for (let i = 1; i < this.trail.length; i++)
+                    {
+                        const alpha = i / this.trail.length;
+                        ctx.lineTo(this.trail[i].x, this.trail[i].y);
+                    }
+
+                    ctx.stroke();
+                }
+
+                // Draw bullet
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.position.x, this.position.y, this.size / 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw glow
+                ctx.fillStyle = `rgba(255, 235, 59, ${0.3 * (1 - this.age / this.lifetime)})`;
+                ctx.beginPath();
+                ctx.arc(this.position.x, this.position.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            isExpired()
+            {
+                return this.age >= this.lifetime;
+            }
+        }
+
+        class Particle
+        {
+            constructor(x, y, color, size, velocity, lifetime)
+            {
+                this.position = new Vector2(x, y);
+                this.velocity = velocity;
+                this.color = color;
+                this.size = size;
+                this.lifetime = lifetime;
+                this.age = 0;
+                this.initialSize = size;
+            }
+
+            update(dt)
+            {
+                this.position = this.position.add(this.velocity.multiply(dt));
+                this.age += dt;
+                this.size = this.initialSize * (1 - this.age / this.lifetime);
+            }
+
+            draw(ctx)
+            {
+                const alpha = 1 - this.age / this.lifetime;
+                ctx.fillStyle = `rgba(${this.color.r}, ${this.color.g}, ${this.color.b}, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(this.position.x, this.position.y, this.size / 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            isExpired()
+            {
+                return this.age >= this.lifetime;
+            }
+        }
+
+        class WaveManager
+        {
+            constructor()
+            {
+                this.currentWave = 0;
+                this.enemiesAlive = 0;
+                this.enemiesToSpawn = 0;
+                this.spawnTimer = 0;
+                this.spawnInterval = 0.5;
+                this.waveActive = false;
+                this.waveReward = 0;
+            }
+
+            startWave()
+            {
+                this.currentWave++;
+                this.waveActive = true;
+                this.enemiesAlive = 0;
+                this.enemiesToSpawn = Math.floor(BASE_ENEMIES * Math.pow(GROWTH_RATE, this.currentWave - 1));
+                this.spawnTimer = 0;
+                this.waveReward = this.currentWave * WAVE_REWARD_MULTIPLIER;
+                playSound('waveStart');
+            }
+
+            update(dt, player, enemies, spawnPoints)
+            {
+                if (!this.waveActive) return;
+
+                this.spawnTimer += dt;
+
+                if (this.spawnTimer >= this.spawnInterval && this.enemiesToSpawn > 0)
+                {
+                    this.spawnTimer = 0;
+
+                    // Choose random spawn point
+                    const spawnIndex = Math.floor(Math.random() * spawnPoints.length);
+                    const spawnPos = spawnPoints[spawnIndex];
+
+                    enemies.push(new Enemy(spawnPos.x, spawnPos.y, player.position));
+                    this.enemiesToSpawn--;
+                    this.enemiesAlive++;
+                }
+
+                // Check if wave is complete
+                if (this.enemiesAlive <= 0 && this.enemiesToSpawn <= 0)
+                {
+                    this.waveActive = false;
+                    return this.waveReward;
+                }
+
+                return 0;
+            }
+
+            enemyKilled()
+            {
+                this.enemiesAlive--;
+            }
+        }
+
+        class Shop
+        {
+            constructor()
+            {
+                this.upgrades = [
+                    {
+                        id: 'extendedMag',
+                        name: "Extended Mag",
+                        description: "Increases magazine size by 5",
+                        cost: 50,
+                        maxLevel: 5,
+                        icon: "+",
+                        apply: (player) =>
+                        {
+                            player.maxMagazine += 5;
+                            player.ammo = player.maxMagazine;
+                        }
+                    },
+                    {
+                        id: 'highCaliber',
+                        name: "High-Caliber Rounds",
+                        description: "Increases damage by 5",
+                        cost: 75,
+                        maxLevel: 5,
+                        icon: "⚡",
+                        apply: (player) =>
+                        {
+                            player.damage += 5;
+                        }
+                    },
+                    {
+                        id: 'cryoRounds',
+                        name: "Cryo Rounds",
+                        description: "Bullets slow enemies for 2 seconds",
+                        cost: 200,
+                        maxLevel: 1,
+                        icon: "❄",
+                        apply: (player) =>
+                        {
+                            player.upgrades.cryoRounds = true;
+                        }
+                    },
+                    {
+                        id: 'displacer',
+                        name: "Quantum Displacer",
+                        description: "20% chance to teleport enemies on hit",
+                        cost: 300,
+                        maxLevel: 1,
+                        icon: "↻",
+                        apply: (player) =>
+                        {
+                            player.upgrades.displacer = true;
+                        }
+                    },
+                    {
+                        id: 'vampiric',
+                        name: "Vampiric Strike",
+                        description: "Killing enemies restores 5 health",
+                        cost: 250,
+                        maxLevel: 1,
+                        icon: "❤",
+                        apply: (player) =>
+                        {
+                            player.upgrades.vampiric = true;
+                        }
+                    },
+                    {
+                        id: 'fasterReload',
+                        name: "Quick Hands",
+                        description: "Reduces reload time by 0.2s",
+                        cost: 100,
+                        maxLevel: 3,
+                        icon: "⏱",
+                        apply: (player) =>
+                        {
+                            player.shootCooldownMax = Math.max(0.1, player.shootCooldownMax - 0.05);
+                        }
+                    }
+                ];
+
+                this.purchasedUpgrades = {};
+            }
+
+            initUI()
+            {
+                const shopGrid = document.getElementById('shopGrid');
+                shopGrid.innerHTML = '';
+
+                this.upgrades.forEach(upgrade =>
+                {
+                    const upgradeElement = document.createElement('div');
+                    upgradeElement.className = 'upgrade';
+                    upgradeElement.innerHTML = `
+                        <div class="upgrade-icon">${upgrade.icon}</div>
+                        <div class="upgrade-name">${upgrade.name}</div>
+                        <div class="upgrade-desc">${upgrade.description}</div>
+                        <div class="upgrade-cost">${upgrade.cost}\$</div>
+                    `;
+
+                    const currentLevel = this.purchasedUpgrades[upgrade.id] || 0;
+                    if (currentLevel >= upgrade.maxLevel)
+                    {
+                        upgradeElement.classList.add('upgrade-owned');
+                        upgradeElement.innerHTML += `<div>MAX</div>`;
+                    } else
+                    {
+                        upgradeElement.addEventListener('click', () =>
+                        {
+                            if (game.currency >= upgrade.cost)
+                            {
+                                game.currency -= upgrade.cost;
+                                updateCurrencyUI();
+
+                                if (!this.purchasedUpgrades[upgrade.id])
+                                {
+                                    this.purchasedUpgrades[upgrade.id] = 0;
+                                }
+                                this.purchasedUpgrades[upgrade.id]++;
+                                upgrade.apply(game.player);
+                                playSound('purchase');
+                                updateUpgradeIcons();
+                            }
+                        });
+                    }
+
+                    shopGrid.appendChild(upgradeElement);
+                });
+            }
+
+            show()
+            {
+                document.getElementById('shop').style.display = 'flex';
+                this.initUI();
+            }
+
+            hide()
+            {
+                document.getElementById('shop').style.display = 'none';
+            }
+        }
+
+        // ========== GAME STATE ==========
+        const game = {
+            canvas: null,
+            ctx: null,
+            player: null,
+            enemies: [],
+            bullets: [],
+            particles: [],
+            waveManager: null,
+            shop: null,
+            currency: 0,
+            gameOver: false,
+            mousePos: new Vector2(),
+            keys: {},
+            lastTime: 0,
+            spawnPoints: [],
+            muzzleFlash: 0,
+            backgroundMusic: null,
+            musicIntensity: 0,
+            targetMusicIntensity: 0
+        };
+
+        // ========== INITIALIZATION ==========
+        function init()
+        {
+            // Setup canvas
+            game.canvas = document.getElementById('gameCanvas');
+            game.canvas.width = GAME_WIDTH;
+            game.canvas.height = GAME_HEIGHT;
+            game.ctx = game.canvas.getContext('2d');
+
+            // Create player
+            game.player = new Player(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+
+            // Create wave manager
+            game.waveManager = new WaveManager();
+
+            // Create shop
+            game.shop = new Shop();
+
+            // Create spawn points around the edges
+            const spawnCount = 10;
+            for (let i = 0; i < spawnCount; i++)
+            {
+                const angle = (i / spawnCount) * Math.PI * 2;
+                const distance = Math.max(GAME_WIDTH, GAME_HEIGHT) / 2;
+                const x = GAME_WIDTH / 2 + Math.cos(angle) * distance;
+                const y = GAME_HEIGHT / 2 + Math.sin(angle) * distance;
+                game.spawnPoints.push(new Vector2(x, y));
+            }
+
+            // Setup event listeners
+            window.addEventListener('mousemove', (e) =>
+            {
+                const rect = game.canvas.getBoundingClientRect();
+                game.mousePos = new Vector2(
+                    e.clientX - rect.left,
+                    e.clientY - rect.top
+                );
+            });
+
+            window.addEventListener('click', (e) =>
+            {
+                if (game.gameOver) return;
+
+                if (game.waveManager.waveActive)
+                {
+                    const bullet = game.player.shoot(game.mousePos);
+                    if (bullet)
+                    {
+                        game.bullets.push(bullet);
+                        game.muzzleFlash = MUZZLE_FLASH_DURATION;
+                        playSound('shoot');
+
+                        // Add muzzle flash particles
+                        for (let i = 0; i < 10; i++)
+                        {
+                            const angle = Math.random() * Math.PI * 2;
+                            const speed = Math.random() * 5 + 2;
+                            game.particles.push(new Particle(
+                                game.player.position.x,
+                                game.player.position.y,
+                                { r: 255, g: 255, b: 100 },
+                                Math.random() * 3 + 2,
+                                new Vector2(Math.cos(angle) * speed, Math.sin(angle) * speed),
+                                0.3
+                            ));
+                        }
+                    }
+                }
+            });
+
+            window.addEventListener('keydown', (e) =>
+            {
+                game.keys[e.key] = true;
+
+                if (e.key.toLowerCase() === 'r' && !game.gameOver)
+                {
+                    game.player.startReload();
+                }
+            });
+
+            window.addEventListener('keyup', (e) =>
+            {
+                game.keys[e.key] = false;
+            });
+
+            document.getElementById('startWaveBtn').addEventListener('click', () =>
+            {
+                game.shop.hide();
+                game.waveManager.startWave();
+                game.targetMusicIntensity = 1;
+            });
+
+            document.getElementById('restartBtn').addEventListener('click', () =>
+            {
+                document.getElementById('gameOver').style.display = 'none';
+                resetGame();
+            });
+
+            // Start first wave
+            game.waveManager.startWave();
+            game.targetMusicIntensity = 1;
+
+            // Initialize audio
+            initAudio();
+
+            // Start game loop
+            requestAnimationFrame(gameLoop);
+        }
+
+        function resetGame()
+        {
+            game.player = new Player(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+            game.enemies = [];
+            game.bullets = [];
+            game.particles = [];
+            game.waveManager = new WaveManager();
+            game.waveManager.startWave();
+            game.currency = 0;
+            game.gameOver = false;
+            game.shop = new Shop();
+            game.muzzleFlash = 0;
+            game.targetMusicIntensity = 1;
+            updateUI();
+        }
+
+        // ========== AUDIO SYSTEM ==========
+        function initAudio()
+        {
+            // Create audio context
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            game.audioContext = new AudioContext();
+
+            // Create gain node for music volume control
+            game.musicGain = game.audioContext.createGain();
+            game.musicGain.gain.value = 0.3;
+            game.musicGain.connect(game.audioContext.destination);
+
+            // Create gain node for SFX
+            game.sfGain = game.audioContext.createGain();
+            game.sfGain.gain.value = 0.5;
+            game.sfGain.connect(game.audioContext.destination);
+
+            // Create oscillators for background music
+            game.oscillators = [];
+            for (let i = 0; i < 3; i++)
+            {
+                const osc = game.audioContext.createOscillator();
+                osc.type = 'sawtooth';
+                osc.frequency.value = 55 * (i + 1);
+                osc.connect(game.musicGain);
+                osc.start();
+                game.oscillators.push(osc);
+            }
+
+            // Create filter for music
+            game.filter = game.audioContext.createBiquadFilter();
+            game.filter.type = 'lowpass';
+            game.filter.frequency.value = 500;
+            game.oscillators.forEach(osc =>
+            {
+                osc.disconnect();
+                osc.connect(game.filter);
+                game.filter.connect(game.musicGain);
+            });
+        }
+
+        function playSound(name)
+        {
+            if (!sounds[name]) return;
+
+            const audio = new Audio(sounds[name]);
+            audio.volume = 0.3;
+            audio.play().catch(e => console.log("Audio play failed:", e));
+        }
+
+        function updateMusicIntensity()
+        {
+            // Smoothly transition music intensity
+            game.musicIntensity += (game.targetMusicIntensity - game.musicIntensity) * 0.05;
+
+            // Update filter frequency based on intensity
+            const minFreq = 200;
+            const maxFreq = 2000;
+            game.filter.frequency.value = minFreq + (maxFreq - minFreq) * game.musicIntensity;
+
+            // Update oscillator frequencies
+            const baseFreq = 55 + game.musicIntensity * 20;
+            game.oscillators[0].frequency.value = baseFreq * 1;
+            game.oscillators[1].frequency.value = baseFreq * 1.5;
+            game.oscillators[2].frequency.value = baseFreq * 2;
+        }
+
+        // ========== GAME LOOP ==========
+        function gameLoop(currentTime)
+        {
+            if (game.gameOver)
+            {
+                requestAnimationFrame(gameLoop);
+                return;
+            }
+
+            // Calculate delta time
+            const dt = (currentTime - game.lastTime) / 1000;
+            game.lastTime = currentTime;
+
+            // Clear canvas
+            game.ctx.fillStyle = '#1a1a1a';
+            game.ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+            // Draw grid background
+            drawGrid();
+
+            // Update and draw particles
+            updateParticles(dt);
+
+            // Update muzzle flash
+            if (game.muzzleFlash > 0)
+            {
+                game.muzzleFlash -= dt;
+                drawMuzzleFlash();
+            }
+
+            // Update player
+            updatePlayer(dt);
+
+            // Update enemies
+            updateEnemies(dt);
+
+            // Update bullets
+            updateBullets(dt);
+
+            // Update wave manager
+            const waveReward = game.waveManager.update(dt, game.player, game.enemies, game.spawnPoints);
+            if (waveReward > 0)
+            {
+                game.currency += waveReward;
+                updateCurrencyUI();
+                game.shop.show();
+                game.targetMusicIntensity = 0.2;
+            }
+
+            // Check for game over
+            if (game.player.health <= 0 && !game.gameOver)
+            {
+                game.gameOver = true;
+                document.getElementById('finalWave').textContent = game.waveManager.currentWave - 1;
+                document.getElementById('gameOver').style.display = 'flex';
+                game.targetMusicIntensity = 0;
+            }
+
+            // Update music
+            updateMusicIntensity();
+
+            // Draw HUD
+            drawHUD();
+
+            // Continue the game loop
+            requestAnimationFrame(gameLoop);
+        }
+
+        function drawGrid()
+        {
+            const gridSize = 50;
+            const gridColor = 'rgba(50, 50, 50, 0.3)';
+
+            game.ctx.strokeStyle = gridColor;
+            game.ctx.lineWidth = 1;
+
+            // Vertical lines
+            for (let x = 0; x < GAME_WIDTH; x += gridSize)
+            {
+                game.ctx.beginPath();
+                game.ctx.moveTo(x, 0);
+                game.ctx.lineTo(x, GAME_HEIGHT);
+                game.ctx.stroke();
+            }
+
+            // Horizontal lines
+            for (let y = 0; y < GAME_HEIGHT; y += gridSize)
+            {
+                game.ctx.beginPath();
+                game.ctx.moveTo(0, y);
+                game.ctx.lineTo(GAME_WIDTH, y);
+                game.ctx.stroke();
+            }
+        }
+
+        function updateParticles(dt)
+        {
+            // Update existing particles
+            for (let i = game.particles.length - 1; i >= 0; i--)
+            {
+                game.particles[i].update(dt);
+                game.particles[i].draw(game.ctx);
+
+                if (game.particles[i].isExpired())
+                {
+                    game.particles.splice(i, 1);
+                }
+            }
+        }
+
+        function updatePlayer(dt)
+        {
+            // Movement
+            const moveDirection = new Vector2();
+            if (game.keys['w'] || game.keys['W'] || game.keys['ц'] || game.keys['Ц']) moveDirection.y -= 1;
+            if (game.keys['s'] || game.keys['S'] || game.keys['ы'] || game.keys['Ы']) moveDirection.y += 1;
+            if (game.keys['a'] || game.keys['A'] || game.keys['ф'] || game.keys['Ф']) moveDirection.x -= 1;
+            if (game.keys['d'] || game.keys['D'] || game.keys['в'] || game.keys['В']) moveDirection.x += 1;
+
+            if (moveDirection.x !== 0 || moveDirection.y !== 0)
+            {
+                moveDirection = moveDirection.normalize();
+                game.player.velocity = moveDirection.multiply(PLAYER_SPEED);
+            } else
+            {
+                game.player.velocity = new Vector2();
+            }
+
+            // Rotation to face mouse
+            const angle = game.player.position.angleTo(game.mousePos);
+            game.player.rotation = angle;
+
+            // Update and draw player
+            game.player.update(dt);
+
+            // Keep player on screen
+            game.player.position.x = Math.max(game.player.size / 2, Math.min(GAME_WIDTH - game.player.size / 2, game.player.position.x));
+            game.player.position.y = Math.max(game.player.size / 2, Math.min(GAME_HEIGHT - game.player.size / 2, game.player.position.y));
+
+            game.player.draw(game.ctx);
+
+            // Draw reload progress if reloading
+            if (game.player.isReloading)
+            {
+                drawReloadProgress();
+            }
+        }
+
+        function updateEnemies(dt)
+        {
+            for (let i = game.enemies.length - 1; i >= 0; i--)
+            {
+                const enemy = game.enemies[i];
+                enemy.update(dt, game.player.position);
+                enemy.draw(game.ctx);
+
+                // Check collision with player
+                const distance = enemy.position.distanceTo(game.player.position);
+                if (distance < (enemy.size + game.player.size) / 2)
+                {
+                    game.player.takeDamage(1);
+                    updateHealthUI();
+
+                    // Create hit particles
+                    for (let j = 0; j < 15; j++)
+                    {
+                        const angle = Math.random() * Math.PI * 2;
+                        const speed = Math.random() * 3 + 1;
+                        game.particles.push(new Particle(
+                            game.player.position.x,
+                            game.player.position.y,
+                            { r: 255, g: 50, b: 50 },
+                            Math.random() * 2 + 1,
+                            new Vector2(Math.cos(angle) * speed, Math.sin(angle) * speed),
+                            0.8
+                        ));
+                    }
+
+                    playSound('hit');
+                }
+            }
+        }
+
+        function updateBullets(dt)
+        {
+            for (let i = game.bullets.length - 1; i >= 0; i--)
+            {
+                const bullet = game.bullets[i];
+                bullet.update(dt);
+
+                // Check if bullet is expired
+                if (bullet.isExpired())
+                {
+                    game.bullets.splice(i, 1);
+                    continue;
+                }
+
+                // Check collision with enemies
+                for (let j = game.enemies.length - 1; j >= 0; j--)
+                {
+                    const enemy = game.enemies[j];
+                    const distance = bullet.position.distanceTo(enemy.position);
+
+                    if (distance < (bullet.size + enemy.size) / 2)
+                    {
+                        // Apply damage
+                        enemy.takeDamage(bullet.damage);
+
+                        // Apply cryo effect if bullet has it
+                        if (bullet.isCryo)
+                        {
+                            enemy.applySlow();
+                        }
+
+                        // Apply displacer effect if bullet has it
+                        if (bullet.hasDisplacer && Math.random() < DISPLACER_CHANCE)
+                        {
+                            const spawnIndex = Math.floor(Math.random() * game.spawnPoints.length);
+                            const spawnPos = game.spawnPoints[spawnIndex];
+                            enemy.position = new Vector2(spawnPos.x, spawnPos.y);
+                        }
+
+                        // Create hit particles
+                        for (let k = 0; k < 10; k++)
+                        {
+                            const angle = Math.random() * Math.PI * 2;
+                            const speed = Math.random() * 2 + 1;
+                            game.particles.push(new Particle(
+                                enemy.position.x,
+                                enemy.position.y,
+                                { r: 255, g: 200, b: 50 },
+                                Math.random() * 1 + 0.5,
+                                new Vector2(Math.cos(angle) * speed, Math.sin(angle) * speed),
+                                0.5
+                            ));
+                        }
+
+                        // Check if enemy is dead
+                        if (enemy.isDead)
+                        {
+                            // Create explosion particles
+                            for (let k = 0; k < 30; k++)
+                            {
+                                const angle = Math.random() * Math.PI * 2;
+                                const speed = Math.random() * 4 + 2;
+                                game.particles.push(new Particle(
+                                    enemy.position.x,
+                                    enemy.position.y,
+                                    { r: 255, g: 50, b: 50 },
+                                    Math.random() * 3 + 1,
+                                    new Vector2(Math.cos(angle) * speed, Math.sin(angle) * speed),
+                                    1
+                                ));
+                            }
+
+                            // Apply vampiric effect if player has it
+                            if (game.player.upgrades.vampiric)
+                            {
+                                game.player.heal(VAMPIRIC_HEAL);
+                                updateHealthUI();
+                            }
+
+                            game.waveManager.enemyKilled();
+                            game.enemies.splice(j, 1);
+                            playSound('explode');
+                        } else
+                        {
+                            playSound('hit');
+                        }
+
+                        // Remove bullet
+                        game.bullets.splice(i, 1);
+                        break;
+                    }
+                }
+            }
+        }
+
+        function drawMuzzleFlash()
+        {
+            const alpha = game.muzzleFlash / MUZZLE_FLASH_DURATION;
+            game.ctx.fillStyle = `rgba(255, 255, 200, ${alpha})`;
+            game.ctx.beginPath();
+
+            // Draw muzzle flash in direction of player's rotation
+            const flashLength = 30;
+            const flashWidth = 15;
+
+            game.ctx.save();
+            game.ctx.translate(game.player.position.x, game.player.position.y);
+            game.ctx.rotate(game.player.rotation);
+
+            game.ctx.rect(-flashWidth / 2, -game.player.size / 2 - 5, flashWidth, flashLength);
+            game.ctx.fill();
+
+            game.ctx.restore();
+        }
+
+        function drawReloadProgress()
+        {
+            const barWidth = 50;
+            const barHeight = 5;
+            const x = game.player.position.x - barWidth / 2;
+            const y = game.player.position.y + game.player.size / 2 + 10;
+
+            // Background
+            game.ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            game.ctx.fillRect(x, y, barWidth, barHeight);
+
+            // Progress
+            game.ctx.fillStyle = '#FFEB3B';
+            game.ctx.fillRect(x, y, barWidth * game.player.reloadProgress, barHeight);
+        }
+
+        function drawHUD()
+        {
+            // Update wave info
+            document.getElementById('waveInfo').textContent = `Wave: ${game.waveManager.currentWave}`;
+
+            // Update ammo display
+            document.getElementById('ammo').textContent =
+                `${game.player.ammo}/${game.player.maxMagazine}` +
+                (game.player.isReloading ? ` [RELOADING ${Math.floor(game.player.reloadProgress * 100)}%]` : '');
+        }
+
+        function updateCurrencyUI()
+        {
+            document.getElementById('currency').textContent = `$${game.currency}`;
+        }
+
+        function updateHealthUI()
+        {
+            const healthPercent = (game.player.health / game.player.maxHealth) * 100;
+            document.getElementById('healthFill').style.width = `${healthPercent}%`;
+
+            // Change color based on health
+            if (healthPercent > 50)
+            {
+                document.getElementById('healthFill').style.backgroundColor = '#4CAF50';
+            } else if (healthPercent > 20)
+            {
+                document.getElementById('healthFill').style.backgroundColor = '#FFC107';
+            } else
+            {
+                document.getElementById('healthFill').style.backgroundColor = '#F44336';
+            }
+        }
+
+        function updateUpgradeIcons()
+        {
+            const container = document.getElementById('upgradeIcons');
+            container.innerHTML = '';
+
+            for (const [id, level] of Object.entries(game.shop.purchasedUpgrades))
+            {
+                if (level > 0)
+                {
+                    const upgrade = game.shop.upgrades.find(u => u.id === id);
+                    if (upgrade)
+                    {
+                        const icon = document.createElement('div');
+                        icon.className = 'upgrade-icon-active';
+                        icon.textContent = upgrade.icon;
+                        icon.title = `${upgrade.name} (Level ${level})`;
+                        container.appendChild(icon);
+                    }
+                }
+            }
+        }
+
+        function updateUI()
+        {
+            updateCurrencyUI();
+            updateHealthUI();
+            updateUpgradeIcons();
+            drawHUD();
+        }
+
+        // ========== START THE GAME ==========
+        window.onload = init;
+    </script>
+</body>
+
+</html>

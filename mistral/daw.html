@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Sequencer</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <style>
+        .step.active {
+            background-color: #3b82f6; /* Blue-500 */
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans leading-normal tracking-normal">
+    <div class="container w-full md:max-w-3xl mx-auto pt-20">
+        <div class="w-full px-4 md:px-6 text-xl text-gray-800 leading-normal">
+            <div class="font-sans font-bold break-normal pt-6 pb-2 text-gray-900 pb-6">
+                <h1>Simple Sequencer</h1>
+            </div>
+
+            <!-- Controls -->
+            <div class="flex flex-wrap mb-4">
+                <!-- Sample Buttons -->
+                <div class="w-full md:w-1/2 p-2">
+                    <h2 class="font-bold mb-2">Samples</h2>
+                    <div class="flex space-x-2">
+                        <button class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
+                            Kick
+                        </button>
+                        <button class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
+                            Hi-Hat
+                        </button>
+                        <button class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
+                            Snare
+                        </button>
+                        <button class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
+                            Bass
+                        </button>
+                        <button class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
+                            Synth
+                        </button>
+                        <button class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
+                            Pad
+                        </button>
+                    </div>
+                </div>
+
+                <!-- BPM Control -->
+                <div class="w-full md:w-1/2 p-2">
+                    <h2 class="font-bold mb-2">BPM</h2>
+                    <input type="range" min="60" max="200" value="120" class="w-full">
+                    <span class="text-center block">120</span>
+                </div>
+            </div>
+
+            <!-- Sequencer Grid -->
+            <div class="overflow-x-auto">
+                <table class="table-auto w-full">
+                    <thead>
+                        <tr>
+                            <th class="px-4 py-2">Step</th>
+                            <th class="px-4 py-2">1</th>
+                            <th class="px-4 py-2">2</th>
+                            <th class="px-4 py-2">3</th>
+                            <th class="px-4 py-2">4</th>
+                            <th class="px-4 py-2">5</th>
+                            <th class="px-4 py-2">6</th>
+                            <th class="px-4 py-2">7</th>
+                            <th class="px-4 py-2">8</th>
+                            <th class="px-4 py-2">9</th>
+                            <th class="px-4 py-2">10</th>
+                            <th class="px-4 py-2">11</th>
+                            <th class="px-4 py-2">12</th>
+                            <th class="px-4 py-2">13</th>
+                            <th class="px-4 py-2">14</th>
+                            <th class="px-4 py-2">15</th>
+                            <th class="px-4 py-2">16</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="px-4 py-2">Kick</td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                        </tr>
+                        <tr>
+                            <td class="px-4 py-2">Hi-Hat</td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                            <td class="px-4 py-2 step" onclick="toggleStep(this)"></td>
+                        </tr>
+                        <!-- Add more rows for other samples -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Channel Controls -->
+            <div class="mt-4">
+                <h2 class="font-bold mb-2">Channel Controls</h2>
+                <div id="channel-controls">
+                    <!-- Channel controls will be added here dynamically -->
+                </div>
+            </div>
+
+            <!-- Transport Controls -->
+            <div class="flex justify-center space-x-4 mt-6">
+                <button id="playButton" onclick="togglePlayback()" class="bg-green-500 hover:bg-green-700 text-white font-bold py-2 px-4 rounded">
+                    Play
+                </button>
+                <button id="stopButton" onclick="stopPlayback()" class="bg-red-500 hover:bg-red-700 text-white font-bold py-2 px-4 rounded">
+                    Stop
+                </button>
+                <button id="loopButton" onclick="toggleLoop()" class="bg-yellow-500 hover:bg-yellow-700 text-white font-bold py-2 px-4 rounded">
+                    Loop
+                </button>
+            </div>
+
+            <!-- Export/Import -->
+            <div class="mt-4 flex space-x-2">
+                <button onclick="exportPattern()" class="bg-purple-500 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded">
+                    Export Pattern
+                </button>
+                <input type="file" id="importPattern" accept=".json" class="hidden">
+                <button onclick="document.getElementById('importPattern').click()" class="bg-purple-500 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded">
+                    Import Pattern
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Audio Context setup
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        let isPlaying = false;
+        let currentStep = 0;
+        let bpm = 120;
+        let loop = false;
+        let intervalId = null;
+
+        // Sample buffers
+        const sampleBuffers = {};
+
+        // Load samples
+        async function loadSamples() {
+            // Replace with actual sample paths or use synthesized sounds
+            const samplePaths = {
+                kick: 'path_to_kick.mp3',
+                hiHat: 'path_to_hi_hat.mp3',
+                snare: 'path_to_snare.mp3',
+                bass: 'path_to_bass.mp3',
+                synth: 'path_to_synth.mp3',
+                pad: 'path_to_pad.mp3'
+            };
+
+            for (const [key, path] of Object.entries(samplePaths)) {
+                try {
+                    const response = await fetch(path);
+                    const arrayBuffer = await response.arrayBuffer();
+                    const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+                    sampleBuffers[key] = audioBuffer;
+                } catch (error) {
+                    console.error(`Error loading sample ${key}:`, error);
+                }
+            }
+        }
+
+        // Toggle step activation
+        function toggleStep(element) {
+            element.classList.toggle('active');
+        }
+
+        // Playback functions
+        function togglePlayback() {
+            if (isPlaying) {
+                stopPlayback();
+            } else {
+                startPlayback();
+            }
+        }
+
+        function startPlayback() {
+            isPlaying = true;
+            document.getElementById('playButton').textContent = 'Pause';
+            const intervalTime = (60 / bpm) * 1000; // Convert BPM to milliseconds per beat
+
+            intervalId = setInterval(() => {
+                playStep(currentStep);
+                currentStep = (currentStep + 1) % 16; // Reset to 0 after 16 steps
+            }, intervalTime / 4); // Assuming 1/16 notes for simplicity
+        }
+
+        function stopPlayback() {
+            isPlaying = false;
+            document.getElementById('playButton').textContent = 'Play';
+            clearInterval(intervalId);
+            currentStep = 0;
+        }
+
+        function toggleLoop() {
+            loop = !loop;
+            document.getElementById('loopButton').textContent = loop ? 'Loop On' : 'Loop Off';
+        }
+
+        // Play a step
+        function playStep(step) {
+            // Get all cells in this step across all tracks
+            const stepCells = document.querySelectorAll(`td:nth-child(${step + 2})`);
+            stepCells.forEach(cell => {
+                if (cell.classList.contains('active')) {
+                    const trackName = cell.parentElement.firstElementChild.textContent.toLowerCase();
+                    playSound(trackName);
+                }
+            });
+        }
+
+        // Play sound
+        function playSound(trackName) {
+            if (sampleBuffers[trackName]) {
+                const source = audioContext.createBufferSource();
+                source.buffer = sampleBuffers[trackName];
+                source.connect(audioContext.destination);
+                source.start();
+            }
+        }
+
+        // Export pattern
+        function exportPattern() {
+            const pattern = [];
+            const rows = document.querySelectorAll('tbody tr');
+            rows.forEach(row => {
+                const trackName = row.firstElementChild.textContent.toLowerCase();
+                const steps = Array.from(row.querySelectorAll('.step')).map(step => step.classList.contains('active'));
+                pattern.push({ trackName, steps });
+            });
+
+            const dataStr = JSON.stringify(pattern);
+            const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+
+            const exportFileDefaultName = 'pattern.json';
+            const linkElement = document.createElement('a');
+            linkElement.setAttribute('href', dataUri);
+            linkElement.setAttribute('download', exportFileDefaultName);
+            linkElement.click();
+        }
+
+        // Import pattern
+        document.getElementById('importPattern').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const pattern = JSON.parse(event.target.result);
+                const rows = document.querySelectorAll('tbody tr');
+                pattern.forEach((track, trackIndex) => {
+                    if (trackIndex < rows.length) {
+                        const steps = rows[trackIndex].querySelectorAll('.step');
+                        track.steps.forEach((isActive, stepIndex) => {
+                            if (isActive) {
+                                steps[stepIndex].classList.add('active');
+                            } else {
+                                steps[stepIndex].classList.remove('active');
+                            }
+                        });
+                    }
+                });
+            };
+            reader.readAsText(file);
+        });
+
+        // Initialize
+        loadSamples();
+    </script>
+</body>
+</html>

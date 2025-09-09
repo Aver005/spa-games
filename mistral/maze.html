@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Maze Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        canvas {
+            border: 1px solid black;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center justify-center p-4">
+    <div class="text-center mb-4">
+        <h1 class="text-2xl font-bold">Maze Game</h1>
+        <div class="mt-2">
+            <span id="level" class="font-semibold">Level: 1</span> |
+            <span id="bombs" class="font-semibold">Bombs: 0</span>
+        </div>
+    </div>
+    <canvas id="gameCanvas" width="400" height="400" class="border border-gray-500"></canvas>
+    <div class="mt-4 flex gap-2">
+        <button id="startButton" class="bg-green-500 hover:bg-green-700 text-white font-bold py-2 px-4 rounded">
+            Start
+        </button>
+        <button id="restartButton" class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
+            Restart
+        </button>
+    </div>
+    <p id="feedback" class="mt-4 text-lg font-semibold"></p>
+
+    <script>
+        // Game state and constants
+        const gridSize = 20;
+        let level = 1;
+        let bombsLeft = 3;
+        let gameActive = false;
+        let animationId;
+        let playerPath = [];
+        let currentBomb = null;
+        let bombsDestroyed = 0;
+        let playerPosition = { x: 0, y: 0 };
+        let exitPosition = { x: gridSize - 1, y: gridSize - 1 };
+
+        // Canvas setup
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const cellSize = canvas.width / gridSize;
+
+        // DOM elements
+        const levelDisplay = document.getElementById('level');
+        const bombsDisplay = document.getElementById('bombs');
+        const feedbackDisplay = document.getElementById('feedback');
+        const startButton = document.getElementById('startButton');
+        const restartButton = document.getElementById('restartButton');
+
+        // Game functions
+        function generateMaze() {
+            // Simplified maze generation using a grid approach with walls
+            const maze = Array(gridSize).fill().map(() => Array(gridSize).fill(1)); // 1 represents a wall
+            const path = [];
+
+            // Simple path (for demo): first row, middle column, last row
+            for (let x = 0; x < gridSize; x++) {
+                maze[0][x] = 0; // Clear path on top row
+                path.push({x, y: 0});
+            }
+            const midY = Math.floor(gridSize / 2);
+            for (let y = 1; y < midY; y++) {
+                maze[y][gridSize-1] = 0; // Clear path on right column up to middle
+                path.push({x: gridSize-1, y});
+            }
+            for (let x = gridSize-1; x >= 0; x--) {
+                maze[midY][x] = 0; // Clear path on middle row leftwards
+                path.push({x, y: midY});
+            }
+            for (let y = midY+1; y < gridSize; y++) {
+                maze[y][0] = 0; // Clear path on left column downwards
+                path.push({x: 0, y});
+            }
+
+            playerPath = path;
+            playerPosition = { x: 0, y: 0 };
+            exitPosition = { x: gridSize - 1, y: gridSize - 1 };
+            return maze;
+        }
+
+        function drawMaze(maze) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            for (let y = 0; y < gridSize; y++) {
+                for (let x = 0; x < gridSize; x++) {
+                    if (maze[y][x] === 1) {
+                        ctx.fillStyle = 'black';
+                        ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+                    }
+                }
+            }
+        }
+
+        function drawPlayer() {
+            ctx.fillStyle = 'red';
+            ctx.fillRect(playerPosition.x * cellSize, playerPosition.y * cellSize, cellSize, cellSize);
+        }
+
+        function drawExit() {
+            ctx.fillStyle = 'green';
+            ctx.fillRect(exitPosition.x * cellSize, exitPosition.y * cellSize, cellSize, cellSize);
+        }
+
+        function drawBomb(bomb) {
+            if (bomb) {
+                ctx.fillStyle = 'orange';
+                ctx.fillRect(bomb.x * cellSize, bomb.y * cellSize, cellSize, cellSize);
+            }
+        }
+
+        function spawnBomb() {
+            const pathIndex = playerPath.findIndex(pos => pos.x === playerPosition.x && pos.y === playerPosition.y) + 5;
+            if (pathIndex < playerPath.length) {
+                currentBomb = { ...playerPath[pathIndex] };
+            }
+        }
+
+        function movePlayer() {
+            if (playerPath.length > 0) {
+                const nextPos = playerPath.shift();
+                if (nextPos) {
+                    playerPosition = { ...nextPos };
+                    // Check if bomb is passed without clicking
+                    if (currentBomb && currentBomb.x === playerPosition.x && currentBomb.y === playerPosition.y) {
+                        endGame(false);
+                        return false;
+                    }
+                    // Spawn new bomb if none or previous destroyed
+                    if (!currentBomb) spawnBomb();
+                }
+            } else if (bombsDestroyed === bombsLeft) {
+                endGame(true);
+                return false;
+            }
+            return true;
+        }
+
+        function startGame() {
+            bombsDestroyed = 0;
+            bombsLeft = 3 + level; // Increase bombs with level
+            bombsDisplay.textContent = `Bombs: ${bombsLeft}`;
+            levelDisplay.textContent = `Level: ${level}`;
+            gameActive = true;
+            const maze = generateMaze();
+            drawMaze(maze);
+            spawnBomb();
+            feedbackDisplay.textContent = '';
+            gameLoop();
+        }
+
+        function endGame(success) {
+            gameActive = false;
+            cancelAnimationFrame(animationId);
+            if (success) {
+                feedbackDisplay.textContent = 'Level Completed!';
+                level++;
+            } else {
+                feedbackDisplay.textContent = 'Game Over! Try Again.';
+            }
+        }
+
+        function gameLoop() {
+            if (!gameActive) return;
+            if (!movePlayer()) return;
+
+            drawMaze(generateMaze()); // Redraw maze (for demo; optimize later)
+            drawPlayer();
+            drawExit();
+            drawBomb(currentBomb);
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // Event listeners
+        canvas.addEventListener('click', (event) => {
+            if (!gameActive) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = Math.floor((event.clientX - rect.left) / cellSize);
+            const y = Math.floor((event.clientY - rect.top) / cellSize);
+
+            if (currentBomb && currentBomb.x === x && currentBomb.y === y) {
+                bombsDestroyed++;
+                currentBomb = null; // Bomb destroyed
+                bombsDisplay.textContent = `Bombs: ${bombsLeft - bombsDestroyed}`;
+                feedbackDisplay.textContent = 'Bomb Destroyed!';
+                if (bombsDestroyed === bombsLeft) {
+                    // Check if player reached exit
+                    if (playerPosition.x === exitPosition.x && playerPosition.y === exitPosition.y) {
+                        endGame(true);
+                    }
+                }
+            }
+        });
+
+        startButton.addEventListener('click', () => {
+            if (!gameActive) {
+                startGame();
+            }
+        });
+
+        restartButton.addEventListener('click', () => {
+            level = 1;
+            startGame();
+        });
+
+        // Initialize the game
+        startGame();
+    </script>
+</body>
+</html>
